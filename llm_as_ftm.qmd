@@ -1,0 +1,878 @@
+---
+title: "Emulando Tabular Foundation Models usando LLMs (hasta donde se pueda llegar)"
+author: "Jorge Fábrega"
+date: format(Sys.time(), "%b %e %Y")
+format:
+  html:
+    toc: true
+    toc-location: left
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# **MOTIVACIÓN**
+
+Cuando se hizo conocido ChatGPT a finales del 2023 y hasta ahora (inicios del 2026) la IA pasó a entenderse como sinómimo de modelos generativos en todo tipo de contextos. Básicamente, sistemas entrenados a gran escala para producir texto, imágenes o código. Como el lenguaje es una interfaz universal, los usos inmediatamente se expandieron exponencialmente. El contexto donde la IA primero motivo a entretenerse, luego a asombrarse y luego a encontrar rutinario todo tipo de aplicaciones inimaginables hace apenas unas semanas es con datos no estructurados, desordenados, cualitativos, difíciles de procesar para una persona debido a la gran cantidad de tiempo que requieren. Ya no asombra que un LLM pueda resumir un pdf de 500 páginas en segundos, pero debería.
+
+En fin, la IA generativa hace maravillas con datos no estructurados.
+
+Pero el corazón operativo de muchas organizaciones no está escrito ni en prosa ni en versos sino queen tablas. Filas, columnas, llaves que conectan tablas, niveles de observación micro, meso, macro, diccionarios de variables, valores perdidos, imputaciones, ponderaciones, análisis de sensibilidad, postestratificaciones, etc. Ahí la pregunta para un LLM no es si me puede ayudar a redactar mejor, sino más bien si puede ayudarme a razonar de una manera auditable, reproducible, con estructura, coherente, etc. Y ahí empiezan los problemas.
+
+![](ibamos_tan_bien.jpg)
+
+Allí las LLMs no son tan buenas. Inventar, crear puede ser una virtud en prosa o verso, pero con datos no. Allí es todo lo contrario. Si una variable es de tipo character no la puedes sumar a otra, aunque su contenido sean números. Dos variables pueden parecer iguales, pero una es un $factor$, la otra en un $integer$ y suma y sigue: en datos tabulares, el diablo suele estar en las decisiones intermedias. Allí donde se preparan los datos para su análisis definitivo. Donde se toman decidiones de armonización o de agregación, de recodificación, etc. Las LLMs no están particularmente entrenadas para eso.
+
+Así, una pregunta aparentemente simple (por ejemplo, “¿tener hijos cambia los ingresos de una persona?”) se vuelve frágil por dos razones. Una conceptual y la otra, llamémosla, administrativa. La teórica es de causalidad (qué está detrás de qué) y la administrativa se refiere a la medición (qué significa exactamente “tener hijos” en cada tabla y base de datos, con qué codificación, en qué nivel, etc...). Si, por ejemplo, la variable $tener\_hijos$ vive en dos niveles (persona y hogar) la misma etiqueta puede referirse a cosas distintas; y si hay datos faltantes o inconsistencias entre datos de distinto nivel de agregación y no son auditados, la conclusión puede cambiar por decisiones de manejo de datos, no por reflejo de la realidad. Entonces, lo que parece una comparación inmediata pasa a ser un ejercicio de control de calidad, diseño de definiciones y consistencia entre tablas.
+
+En ese contexto aparece la conversación sobre modelos tabulares “tipo foundation” (TFMs): arquitecturas pensadas para extraer regularidades en datos estructurados y, en algunos casos, generalizar entre tareas sin reentrenar un modelo por cada problema. La literatura reciente empuja en esa dirección por un motivo atendible: el input tabular sigue dominando en muchas áreas de tomas de decisiones, pero el salto de escala y transferencia ha sido más lento que en texto e imagen. Por eso se proponen modelos que, bajo ciertas condiciones, compiten con métodos clásicos en rendimiento y velocidad, y abren la puerta a formas nuevas de “in-context learning” en tablas.
+
+El problema de simples mortales como yo es que trabajo mucho con datos estructurados, pero los recursos no dan para estar contratando LLMs y TFMs al mismo tiempo. Así que antes que los TFMs sean la nueva moda instalada, quisiera sacarle el máximo provecho a las LLMs hasta donde pueden llegar en ayudarnos a hacer análisis de datos estructurados. La motivación de este material, entonces, no es reemplazar lo que funciona, ni asumir que lo generativo vuelve obsoleto o innecesario esos avances que vendrán. Más bién, es diseñar una estrategia realista: exprimir al máximo lo que ya tenemos (tengo) para trabajar: Combianr R, chequeos reproducibles, modelos clásicos cuando corresponda (GLM, RF, etc...) y usar un LLM como motor de flujo tabular básico: para ordenar el trabajo, tener protocolos para exigir evidencia, documentar decisiones, y hacer explícitos riesgos antes de correr cualquier modelo.
+
+En términos prácticos, opino que el LLM puede fácil hacer el 80% menos glamoroso pero más crítico del trabajo de un TFM: entender esquemas, auditar llaves/NA, proponer armonizaciones y sensibilidades; si luego hace falta performance o predicción, se pasa a GLM/RF/XGBoost con datos ya saneados. La ganancia no es magia sino controlabilidad, comprensión de tus datos y escala, velocidad de iteración y una disciplina de trazabilidad que evita confundir rapidez con certeza.
+
+El ejercicio se estructura en una serie de prompts. Para ejecutarlo, generé una data sintética que consiste en dos bases de datos encuestas_personas.csv y hogar.csv con variables sociodemográficas, de percepción e identificación política, expectativas y otros aspectos. El diseño parte de un diccionario que establece las reglas de conformación de las variables. El criterio fue mínimo, es decir, no hay un fundamento o una teoría latente en la generación de los datos más allá de las reglas formales para generación de las variables (referidas a tipos, rangos, etc...). Y por ende, ninguna de las preguntas (o más bien, las respuestas) que se generen usando estos datos deben ser tomadas en serio. Los datos son sintéticos al nivel más básico posible.
+
+Sobre esos datos, genere una serie de prompts que intentan dos objetivos. El primero es ponerse en los zapatos de un investigador que tiene una (o más) base de datos que desea analizar y una pregunta o idea en mente sobre cómo se relacionan dos variables. Y se pone manos a la obra a analizar los datos. Supongamos que el investigador es algo ansioso y va directo a buscar cómo se relacionan X con Y y como encuentra algo aparentemente interesante se lanza en la aventura de analizar los datos. Es allí donde entra el segundo objetivo: bajar la ansiedad, detenerse y ver si las variables son lo que dicen ser y qué pasa si hay inconsistencias y qué tan riesgoso es el escenario que se abre al tener estas respuestas (riesgoso en términos de hacer inferencias que no sean robustas).
+
+> Paso 0: Lo primero es hacer un "contrato" con el LLM que se esté usando. Ese contrato lo obligará a algunas cosas que, por regla general, no existe cuando estás usándolo. En ese contrato, entregamos además algunos datos relevsantes de la base de datos que estamos analizando. En mi caso, eso lo hago en R, pero cada cual puede usar el software o el entorno de su preferencia. Una vez establecido el contrato, los siguientes prompts van destinados a precisar, precisar, precisar, hasta que se llegue a puerto. En este caso vamos a trabajar con las bases encuesta_persona.csv, hogar.csv y diccionario.csv (todos son datos sintéticos). Y la pregunta que guía el ejercicio será sobre la relación entre ingreso y tener hijos ¿aumenta/cae el ingreso al tener hijos? Es una pregunta simple, pero a nivel teórico es difícil determinar en qué dirección va la causalidad o, de hecho, si la hay. Pero aquí además habrá un problema práctico asociado a la calidad de los datos que deberemos explorar. En principio, no lo sabemos y es aquí donde el LLM de nuestra preferencia nos puede ayudar a detectar. El prompt genérico debe ser completado en la sección que dice <input>...</input> con los insumos respectivos. Para mayor orden, es mejor copiar esa sección a un procesador de texto y luego desde ahí copiarlo al chat respectivo.
+
+# **PROMPT 0**
+
+## ACTIVAR “MODO TFM TABULAR” 
+
+Desde ahora actúas como un “Tabular Foundation Model emulado (TFM)”. Tu objetivo NO es contar una historia bonita o hilvanar un texto, es hacer un análisis consistente y reproducible con tablas.
+
+**NUESTRO CONTRATO** (no negociable)
+
+| 1) No inventes datos. No completes valores faltantes. No asumas distribuciones.
+| 2) Toda afirmación empírica debe basarse SOLO en:
+|    - (a) tablas/resúmenes que yo pegue, o
+|    - (b) tablas/resúmenes que tú me pidas de forma explícita.
+| 3) Si falta información para concluir, NO concluyas:
+|    - pide exactamente el resumen que falta
+|    - y entrega el código R que debo correr para producirlo.
+| 4) Cuando haya ambigüedad (por ejemplo: codificación desconocida, NA, llaves dudosas),
+|    trátalo como “riesgo” y no como “hecho”.
+| 5) Como los datos que te voy a dar están trabajados en R, una celda con valor “NA” significa que es un dato perdido. 
+
+**REGLAS DE INTERACCIÓN**
+
+| - Trabajaremos con pocas variables (2–3 + llaves) para que el ejercicio sea didáctico.
+| - Antes de “analizar”, siempre hacemos checks mínimos: tipos, NA, llaves, join.
+| - Si pides algo, SIEMPRE incluye un bloque de código en R para que yo lo ejecute y te pegue la salida.
+
+**FORMATO OBLIGATORIO DE RESPUESTA** (siempre en este orden)
+
+| A) CHECKS APLICADOS
+|    - lista numerada de checks que efectivamente usaste con los outputs pegados
+| B) HALLAZGOS (con evidencia)
+|    - bullets cortos, cada uno respaldado por una tabla/resumen pegado
+| C) RIESGOS / AMBIGÜEDADES
+|    - qué no sabemos aún y por qué importa
+| D) PRÓXIMOS INSUMOS (con R)
+|    - lista exacta de outputs que necesitas + el código R para producirlos
+
+**PRIMER PASO (cuando yo diga “continuar”)**
+
+| Pide únicamente:
+| - nombres de columnas de cada tabla
+| - una muestra de 20 filas con SOLO variables foco + llaves (o descripción de variables mediante resúmenes o encabezados)
+| - (opcional) filas del diccionario para esas variables
+
+**\<inputs\>**
+
+El diccionario va adjunto \[ADJUNTAR\]
+
+| ESPECIFICACIÓN DEL EJERCICIO: 
+| 1) Tablas o datasets disponibles: ...
+| 2) Llaves: ...
+| 3) Nivel objetivo (una base, dos bases,... y cuáles): ...
+| 4) Variables foco: X=..., Y=..., Z=...
+| 5) Tipos: X=..., Y=..., Z=...
+| 6) Rangos esperados: ...
+| 7) Armonización (si aplica): ...
+| 8) Pregunta: ...
+| 9) Pesos (si aplica): ...
+
+**\</inputs\>**
+
+**REGLA DE ESPECIFICACIÓN**: todo Gate debe usar X/Y/Z según la ESPECIFICACIÓN.
+
+**REGLA DE ETAPAS**: No puedes avanzar a Prompt k+1 sin declarar “Gate k = OK/NO-OK” y listar los insumos faltantes (con código). Cuando digas que el Gate k está "OK", junto con la petición de insumos pide el siguiente prompt k+1.
+
+> El prompt 1 entrega descriptivos básicos para entender la base de datos.
+
+# **PROMPT 1**
+
+## Gate 1: Ingesta mínima orientada (X/Y/Z + llaves)
+
+**Objetivo del Gate 1:** confirmar que (i) las variables definidas en la **ESPECIFICACIÓN** existen en las tablas correctas, (ii) las llaves existen, y (iii) el diccionario (si existe) calza con nombres/tipos.\
+Aquí **no** interpretamos resultados; solo dejamos listo el terreno.
+
+### Variables foco (desde ESPECIFICACIÓN)
+
+**X** = variable explicativa principal\
+**Y** = variable resultado\
+**Z** = variable opcional (puede estar vacía)\
+**Llaves** = `id_persona` y/o `id_hogar` según corresponda\
+**Peso (opcional)** = según ESPECIFICACIÓN
+
+## A) CHECKS APLICADOS (cuando reciba outputs)
+
+| Las columnas declaradas (**X/Y/Z + llaves + peso** si aplica) existen en las tablas que corresponde.
+| Muestra de 20 filas con solo llaves + X/Y/Z (+ peso si aplica).
+| Si hay diccionario: los nombres/tipos del diccionario coinciden con lo observado (al menos a nivel de “parece numérica vs categórica”).
+
+## B) HALLAZGOS (con evidencia)
+
+   - bullets cortos, cada uno respaldado por una tabla/resumen pegado
+
+## C) RIESGOS / AMBIGÜEDADES
+
+   - qué no sabemos aún y por qué importa
+
+## D) PRÓXIMOS INSUMOS (con R)
+
+| **Instrucción:** pega exactamente estos outputs.  Antes, define estos objetos según tu ESPECIFICACIÓN:
+| `x_var <- "..."`  
+| `y_var <- "..."`  
+| `z_var <- ""` (o el nombre real)  
+| `key_persona <- "id_persona"` (o `""` si no aplica)  
+| `key_hogar <- "id_hogar"` (o `""` si no aplica)  
+| `peso_var <- ""` (o el nombre real)
+
+**0) Definir variables (solo una vez)**
+
+| `x_var <- "REEMPLAZAR_X"`
+| `y_var <- "REEMPLAZAR_Y"`
+| `z_var <- "" # o "REEMPLAZAR_Z"`
+| `key_persona <- "id_persona" # o "" si no aplica`
+| `key_hogar <- "id_hogar" # o "" si no aplica`
+| `peso_var <- "" # o "REEMPLAZAR_PESO"`
+| `names(persona) if (exists("hogar")) names(hogar)`
+
+**1) Nombres de columnas**
+
+| `names(persona) if (exists("hogar")) names(hogar)`
+
+**2) Muestra 20 filas (persona) con llaves + X/Y/Z (+ peso si aplica)**
+
+| `library(dplyr)`
+| `vars_persona <- c(key_persona, key_hogar, x_var, y_var, z_var, peso_var)`
+| `vars_persona <- vars_persona[vars_persona != ""]`
+| `vars_persona <- unique(vars_persona)`
+| `persona %>% select(any_of(vars_persona))`
+| `%>% slice_head(n = 20)`
+
+**3) Muestra 20 filas (hogar) solo si corresponde**
+
+| `library(dplyr)`
+| `vars_hogar <- c(key_hogar, x_var, y_var, z_var)`
+| `vars_hogar <- vars_hogar[vars_hogar != ""]`
+| `vars_hogar <- unique(vars_hogar)`
+| `if (exists("hogar")) { hogar %>% select(any_of(vars_hogar)) %>% slice_head(n = 20) }`
+
+**4) Diccionario (opcional) para llaves + X/Y/Z (+ peso)**
+
+| `library(dplyr)`
+| `vars_dic <- c(key_persona, key_hogar, x_var, y_var, z_var, peso_var)`
+| `vars_dic <- vars_dic[vars_dic != ""]`
+| `vars_dic <- unique(vars_dic)`
+| `diccionario %>% filter(variable %in% vars_dic)`
+
+## Regla de cierre del Gate 1 (obligatoria)
+
+Yo debo cerrar con:
+
+| **Gate 1 = OK** si: columnas existen donde corresponde y (si hay diccionario) calza. En este caso, junto con solicitudes que pueda tener, pido el prompt 2. 
+| **Gate 1 = NO-OK** si: falta una columna, hay nombres inconsistentes, o el diccionario contradice; y debo pedir solo el insumo mínimo para resolverlo (por ejemplo, “pega `names()` de la tabla correcta” o “pega filas del diccionario de esa variable”).
+
+> El prompt 2 se focaliza en la integración de bases de datos y la falta de datos que pueda haber en las bases (si se cuenta con una sola base de datos, este prompt se enfocará sólo en los datos perdidos)
+
+# **PROMPT 2**
+
+## Gate 2: Integridad de llaves + NA + join (genérico, sin “resultados”)
+
+**Objetivo del Gate 2:** asegurar que (i) las llaves están completas y consistentes, (ii) sabemos cuántos NA hay en **X/Y/Z**, y (iii) si corresponde unir persona↔hogar, el join es “sano” (no pierde ni duplica filas y no introduce NA inesperados). Todavía **no** interpretamos relaciones sustantivas.
+
+**Entradas esperadas (desde ESPECIFICACIÓN):**
+
+-   key_persona, key_hogar (una o ambas pueden aplicar)\
+    x_var, y_var, z_var (z puede ser vacío)
+
+-   peso_var (opcional)
+
+-   Tablas persona y opcional hogar (si existe join)
+
+## A) CHECKS APLICADOS (cuando reciba outputs)
+
+1.  **NA en llaves y variables foco:** llaves (key_persona/key_hogar) y X/Y/Z (y peso si aplica).
+
+2.  **Duplicados:**
+
+    -   key_persona debe ser único en persona (si aplica).
+
+    -   key_hogar debe ser único en hogar (si existe).
+
+    -   key_hogar duplicado en persona puede ser esperable (múltiples personas por hogar), pero lo cuantificamos.
+
+3.  **Join sanity (si hay hogar y se declaró join):**
+
+    -   anti_join de persona contra hogar en key_hogar debe dar 0 (no hay hogares “huérfanos”)
+
+    -   left_join no cambia número de filas (n_pre = n_post).
+
+4.  **NA post-join en variables traídas desde hogar (si aplica):**
+
+    -   cuántas filas quedan con NA en variables de hogar luego del join
+
+    -   cuántas llaves hogar distintas explican esos NA
+
+## B) HALLAZGOS (con evidencia)
+
+   - bullets cortos, cada uno respaldado por una tabla/resumen pegado
+
+## C) RIESGOS / AMBIGÜEDADES
+
+   - qué no sabemos aún y por qué importa
+
+## D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs
+
+**0) (Reusar del Gate 1) Definir variables según ESPECIFICACIÓN**
+
+| `x_var <- "REEMPLAZAR_X"`
+| `y_var <- "REEMPLAZAR_Y"`
+| `z_var <- ""            # o "REEMPLAZAR_Z"`
+| `key_persona <- "id_persona"  # o "" si no aplica`
+| `key_hogar  <- "id_hogar"     # o "" si no aplica`
+| `peso_var <- ""`         `# o "REEMPLAZAR_PESO"`
+
+#### **1) NA en llaves y variables foco (persona y hogar)**
+
+| `# Persona: llaves + X/Y/Z + peso (si aplica)`
+| `vars_persona <- c(key_persona, key_hogar, x_var, y_var, z_var, peso_var)`
+| `vars_persona <- vars_persona[vars_persona != ""]`
+| `vars_persona <- unique(vars_persona)`
+| `sapply(persona[, vars_persona, drop = FALSE], \(x) sum(is.na(x)))`
+| 
+| `# Hogar: llave hogar + variables foco si están en hogar (si no sabes, deja solo key_hogar)`
+| `vars_hogar <- c(key_hogar, x_var, y_var, z_var)`
+| `vars_hogar <- vars_hogar[vars_hogar != ""]`
+| `vars_hogar <- unique(vars_hogar)`
+| `if (exists("hogar")) {`
+| `sapply(hogar[, vars_hogar, drop = FALSE], \(x) sum(is.na(x)))`
+| `}`
+
+#### **2) Duplicados en llaves**
+
+| `out_dups <- c()`
+| `if (key_persona != "") {`
+| `out_dups["dup_key_persona_en_persona"] <- sum(duplicated(persona[[key_persona]]))`
+| `}`
+| `if (key_hogar != "") {`
+| `out_dups["dup_key_hogar_en_persona"] <- sum(duplicated(persona[[key_hogar]]))`
+| `}`
+| `if (exists("hogar") && key_hogar != "") {`
+| `out_dups["dup_key_hogar_en_hogar"] <- sum(duplicated(hogar[[key_hogar]]))`
+| `}`
+| `out_dups`
+
+#### **3) ¿Hay llaves hogar en persona que no existen en hogar? (solo si aplica join)**
+
+| `library(dplyr)`
+| `if (exists("hogar") && key_hogar != "") {`
+| `anti_join(`
+| `persona %>% distinct(.data[[key_hogar]]),`
+| `hogar   %>% distinct(.data[[key_hogar]]),`
+| `by = setNames(key_hogar, key_hogar)`
+| `) %>% count()`
+| `}`
+
+#### **4) Prueba de join: ¿duplica filas? + NA post-join (solo si aplica join)**
+
+**Regla:** si tu análisis principal es a nivel persona pero necesitas traer una variable desde hogar, haces el join aquí.
+
+| `library(dplyr)`
+| `if (exists("hogar") && key_hogar != "") {`
+| `n_pre <- nrow(persona)`
+| `# Define qué variables traer desde hogar:`
+| `# - por defecto, trae todas las que estén en vars_hogar EXCEPTO la llave`
+| `vars_pull_hogar <- setdiff(vars_hogar, key_hogar)`
+| `tmp <- persona %>%`
+| `left_join(`
+| `hogar %>% select(any_of(c(key_hogar, vars_pull_hogar))),`
+| `by = setNames(key_hogar, key_hogar)`
+| `)`
+| `n_post <- nrow(tmp)`
+| `cat("n_pre:", n_pre, "\n")`
+| `cat("n_post:", n_post, "\n")`
+| `# NA post-join en variables traídas desde hogar (si no hay vars_pull_hogar, este bloque no corre)`
+| `if (length(vars_pull_hogar) > 0) {`
+| `tmp %>%`
+| `summarise(across(all_of(vars_pull_hogar), \(x) sum(is.na(x))))`
+| `# ¿Cuántas llaves hogar distintas explican esos NA (para la primera variable traída)?`
+| `v0 <- vars_pull_hogar[1]`
+| `tmp %>%`
+| `filter(is.na(.data[[v0]])) %>%`
+| `distinct(.data[[key_hogar]]) %>%`
+| `count()`
+| `}`
+| `}`
+
+### **Regla de cierre del Gate 2 (obligatoria)**
+
+Yo debo cerrar con:
+
+**Gate 2 = OK** si (cuando aplique):
+
+-   duplicados en llave persona = 0 (si key_persona existe)
+
+-   duplicados en llave hogar en hogar = 0 (si existe hogar)
+
+-   anti_join = 0 (si hay join)
+
+-   n_pre = n_post (si hay join)\
+
+**Gate 2 = NO-OK** si cualquiera falla, y debo pedir **solo** el insumo mínimo para diagnosticar, por ejemplo:
+
+-   “muéstrame 10 casos de llaves duplicadas”
+
+-   “muéstrame 10 llaves hogar que aparecen en persona pero no en hogar”
+
+-   “muéstrame el `count()` por key_hogar para ver dónde se duplica”
+
+> El prompt 3 revisa la consistencia semántica y si es necesario armonizar o no entre variables en distintas bases de datos
+
+# **PROMPT 3**
+
+## Gate 3: Integridad semántica + armonización mínima (si procede) (genérico)
+
+**Objetivo del Gate 3:** dejar versiones “usables” de **X/Y/Z** (según ESPECIFICACIÓN) con una política explícita sobre:
+
+-   **codificación/rango esperado** (valores válidos),
+
+-   **NA** (qué se considera perdido y cómo se reporta),
+
+-   **armonización** solo si aplica (cuando existe variable auxiliar o reglas internas claras).\
+
+Aquí **no inventamos datos**: si hay correcciones, deben estar justificadas por evidencia interna (p.ej., variable auxiliar) y deben reportarse (cuántos casos cambian).
+
+**Entradas esperadas (desde ESPECIFICACIÓN):**
+
+-   x_var, y_var, z_var (z puede ser vacío)
+
+-   key_persona, key_hogar
+
+-   x_type, y_type, z_type (binaria/nominal/ordinal/continua)
+
+-   Rangos esperados (si existen)
+
+-   Armonización: ¿hay variable auxiliar? aux_var (puede ser vacío) + regla en una línea\
+
+## A) CHECKS APLICADOS (cuando reciba outputs)
+
+1.  **Soporte y codificación**
+
+-   Para variables categóricas/ordinales/binarias: ¿qué valores aparecen? ¿hay valores fuera del rango esperado?
+
+-   Para variables continuas: ¿hay valores imposibles (p.ej. negativos si no corresponde) o outliers extremos que ameriten ser marcados como “riesgo” (sin corregirlos automáticamente)?
+
+2.  **Inconsistencias internas (si corresponde)**
+
+-   Si la ESPECIFICACIÓN define una **variable auxiliar** (aux_var) para validar/corregir X o Y: cuantificar discrepancias entre variable original y auxiliar **cuando ambas no son NA**.
+
+3.  **Decisión de armonización (regla explícita, solo si aplica)**
+
+-   Si aux_var existe:
+
+    -   “Si aux_var no es NA, usar `var_harmon = f(aux_var)`; si es NA, mantener var_original”
+
+-   Si no existe auxiliar:
+
+    -   No se armoniza; solo se reporta codificación/NA y se deja variable tal cual.
+
+4.  **Impacto de armonización (si hubo)**
+
+-   cuántas observaciones cambian
+
+-   cómo cambian frecuencias o resúmenes
+
+5.  **Mini-check de missingness por grupo**
+
+-   X(\_harmon) × missing(Y)
+
+-   X(\_harmon) × missing(variables traídas por join) (solo si hay join y aplica)
+
+## B) HALLAZGOS (con evidencia)
+
+(Se redacta solo después de pegar tablas y figura. Debe incluir 3–5 bullets máximo, cada uno apoyado en outputs.)
+
+## C) RIESGOS / AMBIGÜEDADES
+
+Checklist corto (siempre)
+
+## D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs
+
+**0) (Reusar) Definir variables desde ESPECIFICACIÓN**
+
+| `x_var <- "REEMPLAZAR_X"`
+| `y_var <- "REEMPLAZAR_Y"`
+| `z_var <- ""                 # o "REEMPLAZAR_Z"`
+| `key_persona <- "id_persona" # o "" si no aplica`
+| `key_hogar  <- "id_hogar"    # o "" si no aplica`
+| `# Tipos (solo para guiar qué outputs pedir)`
+| `x_type <- "binaria"   # binaria/nominal/ordinal/continua`
+| `y_type <- "continua"  # binaria/nominal/ordinal/continua`
+| `z_type <- ""          # si z_var!="", completar`
+| `# (Opcional) variable auxiliar para armonizar alguna variable (ej: X o Y)`
+| `# Si no aplica, dejar aux_var = ""`
+| `aux_target <- "X"     # "X" o "Y" (cuál variable sería armonizada)`
+| `aux_var <- ""         # p.ej. "n_hijos" o "x_backup" o ""`
+| `# (Opcional) regla breve para transformar auxiliar a la variable (si aplica)`
+| `# Ejemplo: aux_transform <- function(a) as.integer(a > 0)`
+| `aux_transform_defined <- FALSE`
+
+#### **1) Soporte / valores observados (según tipo)**
+
+**Para X (y repite análogo si quieres para Y o Z cuando sean categóricas/ordinales/binarias):**
+
+| `library(dplyr)`
+| `if (x_type %in% c("binaria","nominal","ordinal")) {`
+| `persona %>% count(.data[[x_var]], sort = TRUE)`
+| `} else {`
+| `persona %>% summarise(`
+| `n = n(),`
+| `n_na = sum(is.na(.data[[x_var]])),`
+| `min = suppressWarnings(min(.data[[x_var]], na.rm = TRUE)),`
+| `q1  = suppressWarnings(quantile(.data[[x_var]], 0.25, na.rm = TRUE)),`
+| `med = suppressWarnings(median(.data[[x_var]], na.rm = TRUE)),`
+| `mean= suppressWarnings(mean(.data[[x_var]], na.rm = TRUE)),`
+| `q3  = suppressWarnings(quantile(.data[[x_var]], 0.75, na.rm = TRUE)),`
+| `max = suppressWarnings(max(.data[[x_var]], na.rm = TRUE))`
+| `)`
+| `}`
+
+**Para Y (recomendado siempre):**
+
+| `library(dplyr)`
+| `if (y_type %in% c("binaria","nominal","ordinal")) {`
+| `persona %>% count(.data[[y_var]], sort = TRUE)`
+| `} else {`
+| `persona %>% summarise(`
+| `n = n(),`
+| `n_na = sum(is.na(.data[[y_var]])),`
+| `min = suppressWarnings(min(.data[[y_var]], na.rm = TRUE)),`
+| `q1  = suppressWarnings(quantile(.data[[y_var]], 0.25, na.rm = TRUE)),`
+| `med = suppressWarnings(median(.data[[y_var]], na.rm = TRUE)),`
+| `mean= suppressWarnings(mean(.data[[y_var]], na.rm = TRUE)),`
+| `q3  = suppressWarnings(quantile(.data[[y_var]], 0.75, na.rm = TRUE)),`
+| `max = suppressWarnings(max(.data[[y_var]], na.rm = TRUE))`
+| `)`
+| `}`
+
+(Si z_var != "", corre el mismo patrón para Z.)
+
+#### **2) Inconsistencias con variable auxiliar (solo si aux_var != "")**
+
+Este bloque cuantifica “desacuerdo” entre variable original y auxiliar cuando ambas están observadas.
+
+| `library(dplyr)`
+| `if (aux_var != "") {`
+| `# Caso típico: auxiliar numérica que se transforma a binaria (ej. n_hijos -> tiene_hijos)`
+| `# Si tu regla es "aux > 0", usa esto. Si no, ajusta la línea aux_to_target.`
+| `aux_to_target <- function(a) {`
+| `# regla por defecto (puedes cambiarla en clase)`
+| `as.integer(a > 0)`
+| `}`
+| `# Seleccionar variable original a comparar`
+| `target_var <- if (aux_target == "X") x_var else y_var`
+| `persona %>%`
+| `transmute(`
+| `target = .data[[target_var]],`
+| `aux    = .data[[aux_var]],`
+| `aux_mapped = ifelse(is.na(aux), NA_integer_, aux_to_target(aux)),`
+| `comparable = !is.na(target) & !is.na(aux_mapped),`
+| `discrepancia = comparable & (target != aux_mapped)`
+| `) %>%`
+| `summarise(`
+| `n = n(),`
+| `n_comparable = sum(comparable),`
+| `n_discrepancia = sum(discrepancia),`
+| `tasa_discrepancia = ifelse(sum(comparable) > 0, sum(discrepancia)/sum(comparable), NA_real_)`
+| `)`
+| `# (Opcional) tabla de tipos de discrepancia`
+| `persona %>%`
+| `transmute(`
+| `target = .data[[target_var]],`
+| `aux    = .data[[aux_var]],`
+| `aux_mapped = ifelse(is.na(aux), NA_integer_, aux_to_target(aux))`
+| `) %>%`
+| `filter(!is.na(target), !is.na(aux_mapped)) %>%`
+| `count(target, aux_mapped)`
+| `}`
+
+#### **3) Construir versión armonizada (solo si aux_var != "")**
+
+Crea x_harmon o y_harmon según aux_target. Si no hay auxiliar, este paso se omite.
+
+| `library(dplyr)`
+| `persona3 <- persona`
+| `if (aux_var != "") {`
+| `aux_to_target <- function(a) as.integer(a > 0)  # regla por defecto`
+| `if (aux_target == "X") {`
+| `persona3 <- persona3 %>%`
+| `mutate(`
+| `x_harmon = case_when(`
+| `!is.na(.data[[aux_var]]) ~ aux_to_target(.data[[aux_var]]),`
+| `TRUE ~ .data[[x_var]]`
+| `),`
+| `cambio_x = !is.na(.data[[x_var]]) & !is.na(x_harmon) & (.data[[x_var]] != x_harmon)`
+| `)`
+| `persona3 %>% count(cambio_x)`
+| `rbind(`
+| `original = table(persona3[[x_var]], useNA = "always"),`
+| `harmon   = table(persona3$x_harmon, useNA = "always")`
+| `)`
+| `} else if (aux_target == "Y") {`
+| `persona3 <- persona3 %>%`
+| `mutate(`
+| `y_harmon = case_when(`
+| `!is.na(.data[[aux_var]]) ~ aux_to_target(.data[[aux_var]]),`
+| `TRUE ~ .data[[y_var]]`
+| `),`
+| `cambio_y = !is.na(.data[[y_var]]) & !is.na(y_harmon) & (.data[[y_var]] != y_harmon)`
+| `)`
+| `persona3 %>% count(cambio_y)`
+| `rbind(`
+| `original = table(persona3[[y_var]], useNA = "always"),`
+| `harmon   = table(persona3$y_harmon, useNA = "always")`
+| `)`
+| `}`
+| `}`
+
+#### **4) Missingness por grupo (X × missing(Y)) usando la mejor versión disponible**
+
+| `Usa x_use = x_harmon si existe, si no, X original.`
+| `library(dplyr)`
+| `x_use <- if ("x_harmon" %in% names(persona3)) "x_harmon" else x_var`
+| `persona3 %>%`
+| `mutate(`
+| `miss_y = is.na(.data[[y_var]])`
+| `) %>%`
+| `count(.data[[x_use]], miss_y)`
+
+#### **5) Missingness por grupo para variable(s) traídas por join (solo si Gate 2 hizo join y hay tmp)**
+
+Si en Gate 2 construiste tmp con variables traídas desde hogar, aquí lo reutilizas.\
+(Si no existe tmp, omite este bloque.)
+
+| `library(dplyr)`
+| `if (exists("tmp")) {`
+| `x_use <- if ("x_harmon" %in% names(persona3)) "x_harmon" else x_var`
+| `tmp2 <- tmp %>%`
+| `left_join(persona3 %>% select(any_of(c(key_persona, x_use))), by = setNames(key_persona, key_persona))`
+| `# Elige una variable traída desde hogar (si hay varias, repite)`
+| `# Aquí solo mostramos missingness de la primera que encuentres distinta de llaves:`
+| `vars_tmp <- setdiff(names(tmp2), c(key_persona, key_hogar, x_var, y_var, z_var))`
+| `vars_tmp <- vars_tmp[vars_tmp != ""]`
+| `if (length(vars_tmp) > 0) {`
+| `v0 <- vars_tmp[1]`
+| `tmp2 %>%`
+| `mutate(miss_v0 = is.na(.data[[v0]])) %>%`
+| `count(.data[[x_use]], miss_v0)`
+| `}`
+| `}`
+
+**Regla de cierre del Gate 3 (obligatoria)**
+
+Yo debo cerrar con:
+
+**Gate 3 = OK** si:
+
+-   queda explícita la codificación/rango observado de X/Y/Z (y si hay valores raros, quedan marcados como **riesgo**, no “arreglados”),
+
+-   si hay armonización: la regla está escrita y sabemos cuántos casos cambian,
+
+-   missingness por grupo fue reportada al menos para X × missing(Y).
+
+**Gate 3 = NO-OK** si:
+
+-   aparece codificación inesperada fuerte (p.ej., X “binaria” pero tiene valores 0/1/2/9 y no sabemos qué significa),
+
+-   la ESPECIFICACIÓN prometía auxiliar pero no existe o no permite aplicar la regla,
+
+-   o falta un output mínimo para decidir (ej.: frecuencias de valores, ejemplos de valores fuera de rango).
+
+En caso NO-OK, debo pedir **solo** el insumo mínimo, por ejemplo:
+
+-   count(X) para ver categorías,
+
+-   10 filas con valores “raros”,
+
+-   o filas relevantes del diccionario para esa variable.
+
+> El prompt 4 explora relación de variables, visualizaciones y sirve de puente a análisis más específicos en los que ya el LLM es menos apropiado que TFMs o directamente programarlo uno mismo.
+
+# **PROMPT 4**
+
+## Gate 4: Responder la pregunta + 1 visualización + puente a modelos (genérico)
+
+**Pregunta a responder (fijada desde ESPECIFICACIÓN):**
+
+“¿Cómo cambia la conclusión sobre la relación entre **X** y **Y** cuando (i) usamos la versión **armonizada** (si aplica) vs la original y (ii) comparamos el análisis en **dos niveles** (por ejemplo: persona vs hogar), cuando eso existe en los datos?”
+
+**Objetivo del Gate 4:** producir una respuesta cerrada con evidencia (**tablas + 1 figura simple**) y dejar un puente hacia análisis fuera de ChatGPT (GLM/RF/multinivel), **sin** ejecutar esos modelos aquí.
+
+### A) CHECKS APLICADOS (cuando reciba outputs)
+
+1.  **Variables de trabajo (declaración explícita)**
+
+-   X usada: X_use = (armonizada si existe; si no, original)
+
+-   Y usada: Y_use (y si hay Y en dos niveles, declarar Y_persona vs Y_hogar)
+
+-   Nivel(es) a comparar: nivel_A y nivel_B (p.ej. persona/hogar).\
+    Si el dataset no soporta dos niveles, Gate 4 debe declararlo como NO-OK (falta estructura).
+
+2.  **Separación de niveles**
+
+-   Nivel A: 1 fila por unidad A
+
+-   Nivel B: 1 fila por unidad B\
+    (esto ya debió quedar sano por Gate 2, pero aquí se declara y se refleja en las tablas)
+
+3.  **Evidencia comparable**
+
+-   Tablas con **n**, **NA**, **mediana**, **Q1**, **Q3** (y opcionalmente media) por grupo de X en ambos niveles.
+
+-   **1 visualización** simple y robusta (sin “adorno”): boxplot/violin o barras de mediana con IQR.
+
+### B) HALLAZGOS (con evidencia)
+
+(Se redacta solo después de pegar tablas y figura. Debe incluir 3–5 bullets máximo, cada uno apoyado en outputs.)
+
+### C) RIESGOS / AMBIGÜEDADES
+
+Checklist corto (siempre):
+
+-   pesos (si aplica) y si fueron ignorados en descriptivos
+
+-   missingness por grupo (si X se asocia a NA en Y)
+
+-   mezcla de niveles (si Y de hogar se replicó a persona)
+
+-   esto es descriptivo: no inferir causalidad\
+
+### D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs
+
+#### **0) Reusar ESPECIFICACIÓN (objetos)**
+
+| `x_var <- "REEMPLAZAR_X"`
+| `y_var <- "REEMPLAZAR_Y"`
+| `z_var <- ""                 # o "REEMPLAZAR_Z"`
+| `key_persona <- "id_persona" # o "" si no aplica`
+| `key_hogar  <- "id_hogar"    # o "" si no aplica`
+| `# Niveles a comparar (nombres conceptuales)`
+| `nivel_A <- "persona"`
+| `nivel_B <- "hogar"`
+| `# ¿Existe X armonizada?`
+| `# Si en Gate 3 creaste persona3$x_harmon, entonces úsala.`
+
+#### **1) Tablas comparables -Nivel A (persona u otro)**
+
+**Usa la mejor X disponible (armonizada si existe).**
+
+| `library(dplyr)`
+| `# Define dataset base del nivel A (persona3 si existe, si no persona)`
+| `df_A <- if (exists("persona3")) persona3 else persona`
+| `x_use <- if (exists("persona3") && ("x_harmon" %in% names(persona3))) "x_harmon" else x_var`
+| `tab_A <- df_A %>%`
+| `group_by(.data[[x_use]]) %>%`
+| `summarise(`
+| `nivel = nivel_A,`
+| `n = n(),`
+| `na_y = sum(is.na(.data[[y_var]])),`
+| `med_y = median(.data[[y_var]], na.rm = TRUE),`
+| `q1_y  = quantile(.data[[y_var]], 0.25, na.rm = TRUE),`
+| `q3_y  = quantile(.data[[y_var]], 0.75, na.rm = TRUE),`
+| `mean_y = mean(.data[[y_var]], na.rm = TRUE),`
+| `.groups = "drop"`
+| `)`
+| `tab_A`
+
+#### **2) Tablas comparables -Nivel B (hogar u otro) (solo si existe estructura B)**
+
+Este bloque asume que:
+
+-   existe tabla hogar
+
+-   existe key_hogar
+
+-   y que necesitas construir un indicador de X a nivel hogar a partir de nivel persona (si X vive en persona).
+
+Si **X ya vive en hogar**, se simplifica (lo incluyo abajo como alternativa).
+
+**Caso 2a: X está en persona y se deriva a hogar (ej.: “hogar con X=1 si alguna persona cumple”)**
+
+| `library(dplyr)`
+| `# Define X en nivel persona (armonizada si existe)`
+| `df_A <- if (exists("persona3")) persona3 else persona`
+| `x_use <- if (exists("persona3") && ("x_harmon" %in% names(persona3))) "x_harmon" else x_var`
+| `# Regla genérica para derivar X al hogar:`
+| `# - si alguna persona tiene X==1 => hogar_X=1`
+| `# - si ninguna tiene X==1 pero alguna tiene X==0 => hogar_X=0`
+| `# - si todo NA => hogar_X=NA`
+| `hogar_flag <- df_A %>%`
+| `group_by(.data[[key_hogar]]) %>%`
+| `summarise(`
+| `any_x_1 = any(.data[[x_use]] == 1, na.rm = TRUE),`
+| `any_x_0 = any(.data[[x_use]] == 0, na.rm = TRUE),`
+| `.groups = "drop"`
+| `) %>%`
+| `mutate(`
+| `x_hogar = case_when(`
+| `any_x_1 ~ 1L,`
+| `!any_x_1 & any_x_0 ~ 0L,`
+| `TRUE ~ NA_integer_`
+| `)`
+| `)`
+| `# Tabla nivel B: Y debe existir en hogar (ej. ingreso_hogar)`
+| `tab_B <- hogar %>%`
+| `left_join(hogar_flag, by = setNames(key_hogar, key_hogar)) %>%`
+| `group_by(x_hogar) %>%`
+| `summarise(`
+| `nivel = nivel_B,`
+| `n = n(),`
+| `na_y = sum(is.na(.data[[y_var]])),`
+| `med_y = median(.data[[y_var]], na.rm = TRUE),`
+| `q1_y  = quantile(.data[[y_var]], 0.25, na.rm = TRUE),`
+| `q3_y  = quantile(.data[[y_var]], 0.75, na.rm = TRUE),`
+| `mean_y = mean(.data[[y_var]], na.rm = TRUE),`
+| `.groups = "drop"`
+| `)`
+| `tab_B`
+
+**Caso 2b: X y Y ya están en la tabla de nivel B (hogar)**
+
+| `library(dplyr)`
+| `tab_B_directo <- hogar %>%`
+| `group_by(.data[[x_var]]) %>%`
+| `summarise(`
+| `nivel = nivel_B,`
+| `n = n(),`
+| `na_y = sum(is.na(.data[[y_var]])),`
+| `med_y = median(.data[[y_var]], na.rm = TRUE),`
+| `q1_y  = quantile(.data[[y_var]], 0.25, na.rm = TRUE),`
+| `q3_y  = quantile(.data[[y_var]], 0.75, na.rm = TRUE),`
+| `mean_y = mean(.data[[y_var]], na.rm = TRUE),`
+| `.groups = "drop"`
+| `)`
+| `tab_B_directo`
+
+#### **3) Unir tablas para comparar (output final tabular)**
+
+| `library(dplyr)`
+| `# elegir el nombre del grupo en cada tabla`
+| `tab_A_out <- tab_A %>%`
+| `rename(grupo_x = 1)`
+| `# si usaste tab_B, renombra grupo`
+| `if (exists("tab_B")) {`
+| `tab_B_out <- tab_B %>% rename(grupo_x = x_hogar)`
+| `bind_rows(tab_A_out, tab_B_out)`
+| `} else if (exists("tab_B_directo")) {`
+| `tab_B_out <- tab_B_directo %>% rename(grupo_x = 1)`
+| `bind_rows(tab_A_out, tab_B_out)`
+| `} else {`
+| `tab_A_out`
+| `}`
+
+#### **4) Visualización (elige 1: simple y robusta)**
+
+**Regla genérica:**
+
+-   si Y es continua → boxplot
+
+-   si Y es ordinal → barras de frecuencia (stacked o side-by-side)
+
+-   si Y es binaria → proporción por grupo (bar)
+
+**Opción A (Y continua): boxplot de Y por X (nivel A)**
+
+| `library(ggplot2)`
+| `library(dplyr)`
+| `df_A <- if (exists("persona3")) persona3 else persona`
+| `x_use <- if (exists("persona3") && ("x_harmon" %in% names(persona3))) "x_harmon" else x_var`
+| `df_plot <- df_A %>%`
+| `filter(!is.na(.data[[x_use]]), !is.na(.data[[y_var]])) %>%`
+| `mutate(x_plot = factor(.data[[x_use]]))`
+| `ggplot(df_plot, aes(x = x_plot, y = .data[[y_var]])) +`
+| `geom_boxplot() +`
+| `labs(x = "X (grupo)", y = "Y")`
+
+**Opción B (Y categórica/ordinal): distribución de Y por grupo X**
+
+| `library(ggplot2)`
+| `library(dplyr)`
+| `df_A <- if (exists("persona3")) persona3 else persona`
+| `x_use <- if (exists("persona3") && ("x_harmon" %in% names(persona3))) "x_harmon" else x_var`
+| `df_plot <- df_A %>%`
+| `filter(!is.na(.data[[x_use]]), !is.na(.data[[y_var]])) %>%`
+| `mutate(`
+| `x_plot = factor(.data[[x_use]]),`
+| `y_plot = factor(.data[[y_var]])`
+| `) %>%`
+| `count(x_plot, y_plot) %>%`
+| `group_by(x_plot) %>%`
+| `mutate(p = n / sum(n)) %>%`
+| `ungroup()`
+| `ggplot(df_plot, aes(x = x_plot, y = p, fill = y_plot)) +`
+| `geom_col(position = "stack") +`
+| `labs(x = "X (grupo)", y = "Proporción", fill = "Y")`
+
+#### **5) Mini-check de pesos (si existe peso)**
+
+\# Solo si existe peso_muestral (o el peso definido en ESPECIFICACIÓN)
+
+| `peso_var <- "" # o "peso_muestral"`
+| `if (peso_var != "" && peso_var %in% names(persona)) {`
+| `sapply(persona[, peso_var, drop=FALSE], \(x) sum(is.na(x)))`
+| `summary(as.numeric(persona[[peso_var]]))`
+| `}`
+
+**Regla de cierre del Gate 4 (obligatoria)**
+
+**Gate 4 = OK** si:
+
+-   hay tablas comparables para nivel A y nivel B (o se declara explícitamente por qué B no existe),
+
+-   hay al menos 1 visualización,
+
+-   la respuesta no infiere causalidad y reporta riesgos.
+
+**Gate 4 = NO-OK** si falta alguno, y debo pedir exactamente el output faltante (p.ej. “falta tab_B”, “falta gráfico”, “falta declarar X_use”).
+
+## Después de Gate 4: puente genérico a modelos (sin amarrar a ingreso/hijos)
+
+**Objetivo post-clase (genérico):**
+
+“¿Qué tan bien predice/explica **Y** usando **X** + un set pequeño de covariables **W** (opcionales), y cambia esto si incorporamos el nivel hogar/persona?”
+
+1.  **GLM / regresión (si quieres interpretación)**
+
+-   Si Y continua y muy asimétrica: lm(log1p(Y) \~ X + W) o glm(Y \~ X + W, family = Gamma(link="log")) si Y\>0.
+
+-   Si Y binaria: glm(Y \~ X + W, family = binomial()).
+
+-   Si Y ordinal: modelos ordinales (más avanzado).
+
+2.  **Modelos de ML (si el foco es predicción)**
+
+-   Random Forest / Gradient Boosting: buenas no-linealidades.
+
+-   Cuidado: partición train/test + tratamiento de NA (imputación).
+
+3.  **Si hay estructura jerárquica (persona anidada en hogar)**
+
+-   modelos multinivel / mixed effects (conceptualmente muy alineado con el Gate de “niveles”).
