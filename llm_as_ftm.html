@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.6.42">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Jorge Fábrega">
+
+<title>Emulando Tabular Foundation Models usando LLMs (hasta donde se pueda llegar)</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+</style>
+
+
+<script src="llm_as_ftm_files/libs/clipboard/clipboard.min.js"></script>
+<script src="llm_as_ftm_files/libs/quarto-html/quarto.js"></script>
+<script src="llm_as_ftm_files/libs/quarto-html/popper.min.js"></script>
+<script src="llm_as_ftm_files/libs/quarto-html/tippy.umd.min.js"></script>
+<script src="llm_as_ftm_files/libs/quarto-html/anchor.min.js"></script>
+<link href="llm_as_ftm_files/libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="llm_as_ftm_files/libs/quarto-html/quarto-syntax-highlighting-2f5df379a58b258e96c21c0638c20c03.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="llm_as_ftm_files/libs/bootstrap/bootstrap.min.js"></script>
+<link href="llm_as_ftm_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="llm_as_ftm_files/libs/bootstrap/bootstrap-1bc8a17f135ab3d594c857e9f48e611b.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN") {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body>
+
+<div id="quarto-content" class="page-columns page-rows-contents page-layout-article toc-left">
+<div id="quarto-sidebar-toc-left" class="sidebar toc-left">
+  <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+  <li><a href="#motivación" id="toc-motivación" class="nav-link active" data-scroll-target="#motivación"><strong>MOTIVACIÓN</strong></a></li>
+  <li><a href="#prompt-0" id="toc-prompt-0" class="nav-link" data-scroll-target="#prompt-0"><strong>PROMPT 0</strong></a>
+  <ul class="collapse">
+  <li><a href="#activar-modo-tfm-tabular" id="toc-activar-modo-tfm-tabular" class="nav-link" data-scroll-target="#activar-modo-tfm-tabular">ACTIVAR “MODO TFM TABULAR”&nbsp;</a></li>
+  </ul></li>
+  <li><a href="#prompt-1" id="toc-prompt-1" class="nav-link" data-scroll-target="#prompt-1"><strong>PROMPT 1</strong></a>
+  <ul class="collapse">
+  <li><a href="#gate-1-ingesta-mínima-orientada-xyz-llaves" id="toc-gate-1-ingesta-mínima-orientada-xyz-llaves" class="nav-link" data-scroll-target="#gate-1-ingesta-mínima-orientada-xyz-llaves">Gate 1: Ingesta mínima orientada (X/Y/Z + llaves)</a>
+  <ul class="collapse">
+  <li><a href="#variables-foco-desde-especificación" id="toc-variables-foco-desde-especificación" class="nav-link" data-scroll-target="#variables-foco-desde-especificación">Variables foco (desde ESPECIFICACIÓN)</a></li>
+  </ul></li>
+  <li><a href="#a-checks-aplicados-cuando-reciba-outputs" id="toc-a-checks-aplicados-cuando-reciba-outputs" class="nav-link" data-scroll-target="#a-checks-aplicados-cuando-reciba-outputs">A) CHECKS APLICADOS (cuando reciba outputs)</a></li>
+  <li><a href="#b-hallazgos-con-evidencia" id="toc-b-hallazgos-con-evidencia" class="nav-link" data-scroll-target="#b-hallazgos-con-evidencia">B) HALLAZGOS (con evidencia)</a></li>
+  <li><a href="#c-riesgos-ambigüedades" id="toc-c-riesgos-ambigüedades" class="nav-link" data-scroll-target="#c-riesgos-ambigüedades">C) RIESGOS / AMBIGÜEDADES</a></li>
+  <li><a href="#d-próximos-insumos-con-r" id="toc-d-próximos-insumos-con-r" class="nav-link" data-scroll-target="#d-próximos-insumos-con-r">D) PRÓXIMOS INSUMOS (con R)</a></li>
+  <li><a href="#regla-de-cierre-del-gate-1-obligatoria" id="toc-regla-de-cierre-del-gate-1-obligatoria" class="nav-link" data-scroll-target="#regla-de-cierre-del-gate-1-obligatoria">Regla de cierre del Gate 1 (obligatoria)</a></li>
+  </ul></li>
+  <li><a href="#prompt-2" id="toc-prompt-2" class="nav-link" data-scroll-target="#prompt-2"><strong>PROMPT 2</strong></a>
+  <ul class="collapse">
+  <li><a href="#gate-2-integridad-de-llaves-na-join-genérico-sin-resultados" id="toc-gate-2-integridad-de-llaves-na-join-genérico-sin-resultados" class="nav-link" data-scroll-target="#gate-2-integridad-de-llaves-na-join-genérico-sin-resultados">Gate 2: Integridad de llaves + NA + join (genérico, sin “resultados”)</a></li>
+  <li><a href="#a-checks-aplicados-cuando-reciba-outputs-1" id="toc-a-checks-aplicados-cuando-reciba-outputs-1" class="nav-link" data-scroll-target="#a-checks-aplicados-cuando-reciba-outputs-1">A) CHECKS APLICADOS (cuando reciba outputs)</a></li>
+  <li><a href="#b-hallazgos-con-evidencia-1" id="toc-b-hallazgos-con-evidencia-1" class="nav-link" data-scroll-target="#b-hallazgos-con-evidencia-1">B) HALLAZGOS (con evidencia)</a></li>
+  <li><a href="#c-riesgos-ambigüedades-1" id="toc-c-riesgos-ambigüedades-1" class="nav-link" data-scroll-target="#c-riesgos-ambigüedades-1">C) RIESGOS / AMBIGÜEDADES</a></li>
+  <li><a href="#d-próximos-insumos-con-r--pega-exactamente-estos-outputs" id="toc-d-próximos-insumos-con-r--pega-exactamente-estos-outputs" class="nav-link" data-scroll-target="#d-próximos-insumos-con-r--pega-exactamente-estos-outputs">D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs</a>
+  <ul class="collapse">
+  <li><a href="#regla-de-cierre-del-gate-2-obligatoria" id="toc-regla-de-cierre-del-gate-2-obligatoria" class="nav-link" data-scroll-target="#regla-de-cierre-del-gate-2-obligatoria"><strong>Regla de cierre del Gate 2 (obligatoria)</strong></a></li>
+  </ul></li>
+  </ul></li>
+  <li><a href="#prompt-3" id="toc-prompt-3" class="nav-link" data-scroll-target="#prompt-3"><strong>PROMPT 3</strong></a>
+  <ul class="collapse">
+  <li><a href="#gate-3-integridad-semántica-armonización-mínima-si-procede-genérico" id="toc-gate-3-integridad-semántica-armonización-mínima-si-procede-genérico" class="nav-link" data-scroll-target="#gate-3-integridad-semántica-armonización-mínima-si-procede-genérico">Gate 3: Integridad semántica + armonización mínima (si procede) (genérico)</a></li>
+  <li><a href="#a-checks-aplicados-cuando-reciba-outputs-2" id="toc-a-checks-aplicados-cuando-reciba-outputs-2" class="nav-link" data-scroll-target="#a-checks-aplicados-cuando-reciba-outputs-2">A) CHECKS APLICADOS (cuando reciba outputs)</a></li>
+  <li><a href="#b-hallazgos-con-evidencia-2" id="toc-b-hallazgos-con-evidencia-2" class="nav-link" data-scroll-target="#b-hallazgos-con-evidencia-2">B) HALLAZGOS (con evidencia)</a></li>
+  <li><a href="#c-riesgos-ambigüedades-2" id="toc-c-riesgos-ambigüedades-2" class="nav-link" data-scroll-target="#c-riesgos-ambigüedades-2">C) RIESGOS / AMBIGÜEDADES</a></li>
+  <li><a href="#d-próximos-insumos-con-r--pega-exactamente-estos-outputs-1" id="toc-d-próximos-insumos-con-r--pega-exactamente-estos-outputs-1" class="nav-link" data-scroll-target="#d-próximos-insumos-con-r--pega-exactamente-estos-outputs-1">D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs</a></li>
+  </ul></li>
+  <li><a href="#prompt-4" id="toc-prompt-4" class="nav-link" data-scroll-target="#prompt-4"><strong>PROMPT 4</strong></a>
+  <ul class="collapse">
+  <li><a href="#gate-4-responder-la-pregunta-1-visualización-puente-a-modelos-genérico" id="toc-gate-4-responder-la-pregunta-1-visualización-puente-a-modelos-genérico" class="nav-link" data-scroll-target="#gate-4-responder-la-pregunta-1-visualización-puente-a-modelos-genérico">Gate 4: Responder la pregunta + 1 visualización + puente a modelos (genérico)</a>
+  <ul class="collapse">
+  <li><a href="#a-checks-aplicados-cuando-reciba-outputs-3" id="toc-a-checks-aplicados-cuando-reciba-outputs-3" class="nav-link" data-scroll-target="#a-checks-aplicados-cuando-reciba-outputs-3">A) CHECKS APLICADOS (cuando reciba outputs)</a></li>
+  <li><a href="#b-hallazgos-con-evidencia-3" id="toc-b-hallazgos-con-evidencia-3" class="nav-link" data-scroll-target="#b-hallazgos-con-evidencia-3">B) HALLAZGOS (con evidencia)</a></li>
+  <li><a href="#c-riesgos-ambigüedades-3" id="toc-c-riesgos-ambigüedades-3" class="nav-link" data-scroll-target="#c-riesgos-ambigüedades-3">C) RIESGOS / AMBIGÜEDADES</a></li>
+  <li><a href="#d-próximos-insumos-con-r--pega-exactamente-estos-outputs-2" id="toc-d-próximos-insumos-con-r--pega-exactamente-estos-outputs-2" class="nav-link" data-scroll-target="#d-próximos-insumos-con-r--pega-exactamente-estos-outputs-2">D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs</a></li>
+  </ul></li>
+  <li><a href="#después-de-gate-4-puente-genérico-a-modelos-sin-amarrar-a-ingresohijos" id="toc-después-de-gate-4-puente-genérico-a-modelos-sin-amarrar-a-ingresohijos" class="nav-link" data-scroll-target="#después-de-gate-4-puente-genérico-a-modelos-sin-amarrar-a-ingresohijos">Después de Gate 4: puente genérico a modelos (sin amarrar a ingreso/hijos)</a></li>
+  </ul></li>
+  </ul>
+</nav>
+</div>
+<div id="quarto-margin-sidebar" class="sidebar margin-sidebar zindex-bottom">
+</div>
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Emulando Tabular Foundation Models usando LLMs (hasta donde se pueda llegar)</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    <div>
+    <div class="quarto-title-meta-heading">Author</div>
+    <div class="quarto-title-meta-contents">
+             <p>Jorge Fábrega </p>
+          </div>
+  </div>
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">Invalid Date</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="motivación" class="level1">
+<h1><strong>MOTIVACIÓN</strong></h1>
+<p>Cuando se hizo conocido ChatGPT a finales del 2023 y hasta ahora (inicios del 2026) la IA pasó a entenderse como sinómimo de modelos generativos en todo tipo de contextos. Básicamente, sistemas entrenados a gran escala para producir texto, imágenes o código. Como el lenguaje es una interfaz universal, los usos inmediatamente se expandieron exponencialmente. El contexto donde la IA primero motivo a entretenerse, luego a asombrarse y luego a encontrar rutinario todo tipo de aplicaciones inimaginables hace apenas unas semanas es con datos no estructurados, desordenados, cualitativos, difíciles de procesar para una persona debido a la gran cantidad de tiempo que requieren. Ya no asombra que un LLM pueda resumir un pdf de 500 páginas en segundos, pero debería.</p>
+<p>En fin, la IA generativa hace maravillas con datos no estructurados.</p>
+<p>Pero el corazón operativo de muchas organizaciones no está escrito ni en prosa ni en versos sino queen tablas. Filas, columnas, llaves que conectan tablas, niveles de observación micro, meso, macro, diccionarios de variables, valores perdidos, imputaciones, ponderaciones, análisis de sensibilidad, postestratificaciones, etc. Ahí la pregunta para un LLM no es si me puede ayudar a redactar mejor, sino más bien si puede ayudarme a razonar de una manera auditable, reproducible, con estructura, coherente, etc. Y ahí empiezan los problemas.</p>
+<p><img src="ibamos_tan_bien.jpg" class="img-fluid"></p>
+<p>Allí las LLMs no son tan buenas. Inventar, crear puede ser una virtud en prosa o verso, pero con datos no. Allí es todo lo contrario. Si una variable es de tipo character no la puedes sumar a otra, aunque su contenido sean números. Dos variables pueden parecer iguales, pero una es un <span class="math inline">\(factor\)</span>, la otra en un <span class="math inline">\(integer\)</span> y suma y sigue: en datos tabulares, el diablo suele estar en las decisiones intermedias. Allí donde se preparan los datos para su análisis definitivo. Donde se toman decidiones de armonización o de agregación, de recodificación, etc. Las LLMs no están particularmente entrenadas para eso.</p>
+<p>Así, una pregunta aparentemente simple (por ejemplo, “¿tener hijos cambia los ingresos de una persona?”) se vuelve frágil por dos razones. Una conceptual y la otra, llamémosla, administrativa. La teórica es de causalidad (qué está detrás de qué) y la administrativa se refiere a la medición (qué significa exactamente “tener hijos” en cada tabla y base de datos, con qué codificación, en qué nivel, etc…). Si, por ejemplo, la variable <span class="math inline">\(tener\_hijos\)</span> vive en dos niveles (persona y hogar) la misma etiqueta puede referirse a cosas distintas; y si hay datos faltantes o inconsistencias entre datos de distinto nivel de agregación y no son auditados, la conclusión puede cambiar por decisiones de manejo de datos, no por reflejo de la realidad. Entonces, lo que parece una comparación inmediata pasa a ser un ejercicio de control de calidad, diseño de definiciones y consistencia entre tablas.</p>
+<p>En ese contexto aparece la conversación sobre modelos tabulares “tipo foundation” (TFMs): arquitecturas pensadas para extraer regularidades en datos estructurados y, en algunos casos, generalizar entre tareas sin reentrenar un modelo por cada problema. La literatura reciente empuja en esa dirección por un motivo atendible: el input tabular sigue dominando en muchas áreas de tomas de decisiones, pero el salto de escala y transferencia ha sido más lento que en texto e imagen. Por eso se proponen modelos que, bajo ciertas condiciones, compiten con métodos clásicos en rendimiento y velocidad, y abren la puerta a formas nuevas de “in-context learning” en tablas.</p>
+<p>El problema de simples mortales como yo es que trabajo mucho con datos estructurados, pero los recursos no dan para estar contratando LLMs y TFMs al mismo tiempo. Así que antes que los TFMs sean la nueva moda instalada, quisiera sacarle el máximo provecho a las LLMs hasta donde pueden llegar en ayudarnos a hacer análisis de datos estructurados. La motivación de este material, entonces, no es reemplazar lo que funciona, ni asumir que lo generativo vuelve obsoleto o innecesario esos avances que vendrán. Más bién, es diseñar una estrategia realista: exprimir al máximo lo que ya tenemos (tengo) para trabajar: Combianr R, chequeos reproducibles, modelos clásicos cuando corresponda (GLM, RF, etc…) y usar un LLM como motor de flujo tabular básico: para ordenar el trabajo, tener protocolos para exigir evidencia, documentar decisiones, y hacer explícitos riesgos antes de correr cualquier modelo.</p>
+<p>En términos prácticos, opino que el LLM puede fácil hacer el 80% menos glamoroso pero más crítico del trabajo de un TFM: entender esquemas, auditar llaves/NA, proponer armonizaciones y sensibilidades; si luego hace falta performance o predicción, se pasa a GLM/RF/XGBoost con datos ya saneados. La ganancia no es magia sino controlabilidad, comprensión de tus datos y escala, velocidad de iteración y una disciplina de trazabilidad que evita confundir rapidez con certeza.</p>
+<p>El ejercicio se estructura en una serie de prompts. Para ejecutarlo, generé una data sintética que consiste en dos bases de datos encuestas_personas.csv y hogar.csv con variables sociodemográficas, de percepción e identificación política, expectativas y otros aspectos. El diseño parte de un diccionario que establece las reglas de conformación de las variables. El criterio fue mínimo, es decir, no hay un fundamento o una teoría latente en la generación de los datos más allá de las reglas formales para generación de las variables (referidas a tipos, rangos, etc…). Y por ende, ninguna de las preguntas (o más bien, las respuestas) que se generen usando estos datos deben ser tomadas en serio. Los datos son sintéticos al nivel más básico posible.</p>
+<p>Sobre esos datos, genere una serie de prompts que intentan dos objetivos. El primero es ponerse en los zapatos de un investigador que tiene una (o más) base de datos que desea analizar y una pregunta o idea en mente sobre cómo se relacionan dos variables. Y se pone manos a la obra a analizar los datos. Supongamos que el investigador es algo ansioso y va directo a buscar cómo se relacionan X con Y y como encuentra algo aparentemente interesante se lanza en la aventura de analizar los datos. Es allí donde entra el segundo objetivo: bajar la ansiedad, detenerse y ver si las variables son lo que dicen ser y qué pasa si hay inconsistencias y qué tan riesgoso es el escenario que se abre al tener estas respuestas (riesgoso en términos de hacer inferencias que no sean robustas).</p>
+<blockquote class="blockquote">
+<p>Paso 0: Lo primero es hacer un “contrato” con el LLM que se esté usando. Ese contrato lo obligará a algunas cosas que, por regla general, no existe cuando estás usándolo. En ese contrato, entregamos además algunos datos relevsantes de la base de datos que estamos analizando. En mi caso, eso lo hago en R, pero cada cual puede usar el software o el entorno de su preferencia. Una vez establecido el contrato, los siguientes prompts van destinados a precisar, precisar, precisar, hasta que se llegue a puerto. En este caso vamos a trabajar con las bases encuesta_persona.csv, hogar.csv y diccionario.csv (todos son datos sintéticos). Y la pregunta que guía el ejercicio será sobre la relación entre ingreso y tener hijos ¿aumenta/cae el ingreso al tener hijos? Es una pregunta simple, pero a nivel teórico es difícil determinar en qué dirección va la causalidad o, de hecho, si la hay. Pero aquí además habrá un problema práctico asociado a la calidad de los datos que deberemos explorar. En principio, no lo sabemos y es aquí donde el LLM de nuestra preferencia nos puede ayudar a detectar. El prompt genérico debe ser completado en la sección que dice <input>… con los insumos respectivos. Para mayor orden, es mejor copiar esa sección a un procesador de texto y luego desde ahí copiarlo al chat respectivo.</p>
+</blockquote>
+</section>
+<section id="prompt-0" class="level1">
+<h1><strong>PROMPT 0</strong></h1>
+<section id="activar-modo-tfm-tabular" class="level2">
+<h2 class="anchored" data-anchor-id="activar-modo-tfm-tabular">ACTIVAR “MODO TFM TABULAR”&nbsp;</h2>
+<p>Desde ahora actúas como un “Tabular Foundation Model emulado (TFM)”. Tu objetivo NO es contar una historia bonita o hilvanar un texto, es hacer un análisis consistente y reproducible con tablas.</p>
+<p><strong>NUESTRO CONTRATO</strong> (no negociable)</p>
+<div class="line-block">1) No inventes datos. No completes valores faltantes. No asumas distribuciones.<br>
+2) Toda afirmación empírica debe basarse SOLO en:<br>
+&nbsp;&nbsp;&nbsp;- (a) tablas/resúmenes que yo pegue, o<br>
+&nbsp;&nbsp;&nbsp;- (b) tablas/resúmenes que tú me pidas de forma explícita.<br>
+3) Si falta información para concluir, NO concluyas:<br>
+&nbsp;&nbsp;&nbsp;- pide exactamente el resumen que falta<br>
+&nbsp;&nbsp;&nbsp;- y entrega el código R que debo correr para producirlo.<br>
+4) Cuando haya ambigüedad (por ejemplo: codificación desconocida, NA, llaves dudosas),<br>
+&nbsp;&nbsp;&nbsp;trátalo como “riesgo” y no como “hecho”.<br>
+5) Como los datos que te voy a dar están trabajados en R, una celda con valor “NA” significa que es un dato perdido.&nbsp;</div>
+<p><strong>REGLAS DE INTERACCIÓN</strong></p>
+<div class="line-block">- Trabajaremos con pocas variables (2–3 + llaves) para que el ejercicio sea didáctico.<br>
+- Antes de “analizar”, siempre hacemos checks mínimos: tipos, NA, llaves, join.<br>
+- Si pides algo, SIEMPRE incluye un bloque de código en R para que yo lo ejecute y te pegue la salida.</div>
+<p><strong>FORMATO OBLIGATORIO DE RESPUESTA</strong> (siempre en este orden)</p>
+<div class="line-block">A) CHECKS APLICADOS<br>
+&nbsp;&nbsp;&nbsp;- lista numerada de checks que efectivamente usaste con los outputs pegados<br>
+B) HALLAZGOS (con evidencia)<br>
+&nbsp;&nbsp;&nbsp;- bullets cortos, cada uno respaldado por una tabla/resumen pegado<br>
+C) RIESGOS / AMBIGÜEDADES<br>
+&nbsp;&nbsp;&nbsp;- qué no sabemos aún y por qué importa<br>
+D) PRÓXIMOS INSUMOS (con R)<br>
+&nbsp;&nbsp;&nbsp;- lista exacta de outputs que necesitas + el código R para producirlos</div>
+<p><strong>PRIMER PASO (cuando yo diga “continuar”)</strong></p>
+<div class="line-block">Pide únicamente:<br>
+- nombres de columnas de cada tabla<br>
+- una muestra de 20 filas con SOLO variables foco + llaves (o descripción de variables mediante resúmenes o encabezados)<br>
+- (opcional) filas del diccionario para esas variables</div>
+<p><strong>&lt;inputs&gt;</strong></p>
+<p>El diccionario va adjunto [ADJUNTAR]</p>
+<div class="line-block">ESPECIFICACIÓN DEL EJERCICIO:&nbsp;<br>
+1) Tablas o datasets disponibles: …<br>
+2) Llaves: …<br>
+3) Nivel objetivo (una base, dos bases,… y cuáles): …<br>
+4) Variables foco: X=…, Y=…, Z=…<br>
+5) Tipos: X=…, Y=…, Z=…<br>
+6) Rangos esperados: …<br>
+7) Armonización (si aplica): …<br>
+8) Pregunta: …<br>
+9) Pesos (si aplica): …</div>
+<p><strong>&lt;/inputs&gt;</strong></p>
+<p><strong>REGLA DE ESPECIFICACIÓN</strong>: todo Gate debe usar X/Y/Z según la ESPECIFICACIÓN.</p>
+<p><strong>REGLA DE ETAPAS</strong>: No puedes avanzar a Prompt k+1 sin declarar “Gate k = OK/NO-OK” y listar los insumos faltantes (con código). Cuando digas que el Gate k está “OK”, junto con la petición de insumos pide el siguiente prompt k+1.</p>
+<blockquote class="blockquote">
+<p>El prompt 1 entrega descriptivos básicos para entender la base de datos.</p>
+</blockquote>
+</section>
+</section>
+<section id="prompt-1" class="level1">
+<h1><strong>PROMPT 1</strong></h1>
+<section id="gate-1-ingesta-mínima-orientada-xyz-llaves" class="level2">
+<h2 class="anchored" data-anchor-id="gate-1-ingesta-mínima-orientada-xyz-llaves">Gate 1: Ingesta mínima orientada (X/Y/Z + llaves)</h2>
+<p><strong>Objetivo del Gate 1:</strong> confirmar que (i) las variables definidas en la <strong>ESPECIFICACIÓN</strong> existen en las tablas correctas, (ii) las llaves existen, y (iii) el diccionario (si existe) calza con nombres/tipos.<br>
+Aquí <strong>no</strong> interpretamos resultados; solo dejamos listo el terreno.</p>
+<section id="variables-foco-desde-especificación" class="level3">
+<h3 class="anchored" data-anchor-id="variables-foco-desde-especificación">Variables foco (desde ESPECIFICACIÓN)</h3>
+<p><strong>X</strong> = variable explicativa principal<br>
+<strong>Y</strong> = variable resultado<br>
+<strong>Z</strong> = variable opcional (puede estar vacía)<br>
+<strong>Llaves</strong> = <code>id_persona</code> y/o <code>id_hogar</code> según corresponda<br>
+<strong>Peso (opcional)</strong> = según ESPECIFICACIÓN</p>
+</section>
+</section>
+<section id="a-checks-aplicados-cuando-reciba-outputs" class="level2">
+<h2 class="anchored" data-anchor-id="a-checks-aplicados-cuando-reciba-outputs">A) CHECKS APLICADOS (cuando reciba outputs)</h2>
+<div class="line-block">Las columnas declaradas (<strong>X/Y/Z + llaves + peso</strong> si aplica) existen en las tablas que corresponde.<br>
+Muestra de 20 filas con solo llaves + X/Y/Z (+ peso si aplica).<br>
+Si hay diccionario: los nombres/tipos del diccionario coinciden con lo observado (al menos a nivel de “parece numérica vs categórica”).</div>
+</section>
+<section id="b-hallazgos-con-evidencia" class="level2">
+<h2 class="anchored" data-anchor-id="b-hallazgos-con-evidencia">B) HALLAZGOS (con evidencia)</h2>
+<p>&nbsp;&nbsp;&nbsp;- bullets cortos, cada uno respaldado por una tabla/resumen pegado</p>
+</section>
+<section id="c-riesgos-ambigüedades" class="level2">
+<h2 class="anchored" data-anchor-id="c-riesgos-ambigüedades">C) RIESGOS / AMBIGÜEDADES</h2>
+<p>&nbsp;&nbsp;&nbsp;- qué no sabemos aún y por qué importa</p>
+</section>
+<section id="d-próximos-insumos-con-r" class="level2">
+<h2 class="anchored" data-anchor-id="d-próximos-insumos-con-r">D) PRÓXIMOS INSUMOS (con R)</h2>
+<div class="line-block"><strong>Instrucción:</strong> pega exactamente estos outputs.&nbsp; Antes, define estos objetos según tu ESPECIFICACIÓN:<br>
+<code>x_var &lt;- "..."</code><br>
+<code>y_var &lt;- "..."</code><br>
+<code>z_var &lt;- ""</code> (o el nombre real)&nbsp;<br>
+<code>key_persona &lt;- "id_persona"</code> (o <code>""</code> si no aplica)&nbsp;<br>
+<code>key_hogar &lt;- "id_hogar"</code> (o <code>""</code> si no aplica)&nbsp;<br>
+<code>peso_var &lt;- ""</code> (o el nombre real)</div>
+<p><strong>0) Definir variables (solo una vez)</strong></p>
+<div class="line-block"><code>x_var &lt;- "REEMPLAZAR_X"</code><br>
+<code>y_var &lt;- "REEMPLAZAR_Y"</code><br>
+<code>z_var &lt;- "" # o "REEMPLAZAR_Z"</code><br>
+<code>key_persona &lt;- "id_persona" # o "" si no aplica</code><br>
+<code>key_hogar &lt;- "id_hogar" # o "" si no aplica</code><br>
+<code>peso_var &lt;- "" # o "REEMPLAZAR_PESO"</code><br>
+<code>names(persona) if (exists("hogar")) names(hogar)</code></div>
+<p><strong>1) Nombres de columnas</strong></p>
+<div class="line-block"><code>names(persona) if (exists("hogar")) names(hogar)</code></div>
+<p><strong>2) Muestra 20 filas (persona) con llaves + X/Y/Z (+ peso si aplica)</strong></p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>vars_persona &lt;- c(key_persona, key_hogar, x_var, y_var, z_var, peso_var)</code><br>
+<code>vars_persona &lt;- vars_persona[vars_persona != ""]</code><br>
+<code>vars_persona &lt;- unique(vars_persona)</code><br>
+<code>persona %&gt;% select(any_of(vars_persona))</code><br>
+<code>%&gt;% slice_head(n = 20)</code></div>
+<p><strong>3) Muestra 20 filas (hogar) solo si corresponde</strong></p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>vars_hogar &lt;- c(key_hogar, x_var, y_var, z_var)</code><br>
+<code>vars_hogar &lt;- vars_hogar[vars_hogar != ""]</code><br>
+<code>vars_hogar &lt;- unique(vars_hogar)</code><br>
+<code>if (exists("hogar")) { hogar %&gt;% select(any_of(vars_hogar)) %&gt;% slice_head(n = 20) }</code></div>
+<p><strong>4) Diccionario (opcional) para llaves + X/Y/Z (+ peso)</strong></p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>vars_dic &lt;- c(key_persona, key_hogar, x_var, y_var, z_var, peso_var)</code><br>
+<code>vars_dic &lt;- vars_dic[vars_dic != ""]</code><br>
+<code>vars_dic &lt;- unique(vars_dic)</code><br>
+<code>diccionario %&gt;% filter(variable %in% vars_dic)</code></div>
+</section>
+<section id="regla-de-cierre-del-gate-1-obligatoria" class="level2">
+<h2 class="anchored" data-anchor-id="regla-de-cierre-del-gate-1-obligatoria">Regla de cierre del Gate 1 (obligatoria)</h2>
+<p>Yo debo cerrar con:</p>
+<div class="line-block"><strong>Gate 1 = OK</strong> si: columnas existen donde corresponde y (si hay diccionario) calza. En este caso, junto con solicitudes que pueda tener, pido el prompt 2.<br>
+<strong>Gate 1 = NO-OK</strong> si: falta una columna, hay nombres inconsistentes, o el diccionario contradice; y debo pedir solo el insumo mínimo para resolverlo (por ejemplo, “pega <code>names()</code> de la tabla correcta” o “pega filas del diccionario de esa variable”).</div>
+<blockquote class="blockquote">
+<p>El prompt 2 se focaliza en la integración de bases de datos y la falta de datos que pueda haber en las bases (si se cuenta con una sola base de datos, este prompt se enfocará sólo en los datos perdidos)</p>
+</blockquote>
+</section>
+</section>
+<section id="prompt-2" class="level1">
+<h1><strong>PROMPT 2</strong></h1>
+<section id="gate-2-integridad-de-llaves-na-join-genérico-sin-resultados" class="level2">
+<h2 class="anchored" data-anchor-id="gate-2-integridad-de-llaves-na-join-genérico-sin-resultados">Gate 2: Integridad de llaves + NA + join (genérico, sin “resultados”)</h2>
+<p><strong>Objetivo del Gate 2:</strong> asegurar que (i) las llaves están completas y consistentes, (ii) sabemos cuántos NA hay en <strong>X/Y/Z</strong>, y (iii) si corresponde unir persona↔︎hogar, el join es “sano” (no pierde ni duplica filas y no introduce NA inesperados). Todavía <strong>no</strong> interpretamos relaciones sustantivas.</p>
+<p><strong>Entradas esperadas (desde ESPECIFICACIÓN):</strong></p>
+<ul>
+<li><p>key_persona, key_hogar (una o ambas pueden aplicar)<br>
+x_var, y_var, z_var (z puede ser vacío)</p></li>
+<li><p>peso_var (opcional)</p></li>
+<li><p>Tablas persona y opcional hogar (si existe join)</p></li>
+</ul>
+</section>
+<section id="a-checks-aplicados-cuando-reciba-outputs-1" class="level2">
+<h2 class="anchored" data-anchor-id="a-checks-aplicados-cuando-reciba-outputs-1">A) CHECKS APLICADOS (cuando reciba outputs)</h2>
+<ol type="1">
+<li><p><strong>NA en llaves y variables foco:</strong> llaves (key_persona/key_hogar) y X/Y/Z (y peso si aplica).</p></li>
+<li><p><strong>Duplicados:</strong></p>
+<ul>
+<li><p>key_persona debe ser único en persona (si aplica).</p></li>
+<li><p>key_hogar debe ser único en hogar (si existe).</p></li>
+<li><p>key_hogar duplicado en persona puede ser esperable (múltiples personas por hogar), pero lo cuantificamos.</p></li>
+</ul></li>
+<li><p><strong>Join sanity (si hay hogar y se declaró join):</strong></p>
+<ul>
+<li><p>anti_join de persona contra hogar en key_hogar debe dar 0 (no hay hogares “huérfanos”)</p></li>
+<li><p>left_join no cambia número de filas (n_pre = n_post).</p></li>
+</ul></li>
+<li><p><strong>NA post-join en variables traídas desde hogar (si aplica):</strong></p>
+<ul>
+<li><p>cuántas filas quedan con NA en variables de hogar luego del join</p></li>
+<li><p>cuántas llaves hogar distintas explican esos NA</p></li>
+</ul></li>
+</ol>
+</section>
+<section id="b-hallazgos-con-evidencia-1" class="level2">
+<h2 class="anchored" data-anchor-id="b-hallazgos-con-evidencia-1">B) HALLAZGOS (con evidencia)</h2>
+<p>&nbsp;&nbsp;&nbsp;- bullets cortos, cada uno respaldado por una tabla/resumen pegado</p>
+</section>
+<section id="c-riesgos-ambigüedades-1" class="level2">
+<h2 class="anchored" data-anchor-id="c-riesgos-ambigüedades-1">C) RIESGOS / AMBIGÜEDADES</h2>
+<p>&nbsp;&nbsp;&nbsp;- qué no sabemos aún y por qué importa</p>
+</section>
+<section id="d-próximos-insumos-con-r--pega-exactamente-estos-outputs" class="level2">
+<h2 class="anchored" data-anchor-id="d-próximos-insumos-con-r--pega-exactamente-estos-outputs">D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs</h2>
+<p><strong>0) (Reusar del Gate 1) Definir variables según ESPECIFICACIÓN</strong></p>
+<div class="line-block"><code>x_var &lt;- "REEMPLAZAR_X"</code><br>
+<code>y_var &lt;- "REEMPLAZAR_Y"</code><br>
+<code>z_var &lt;- ""&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; # o "REEMPLAZAR_Z"</code><br>
+<code>key_persona &lt;- "id_persona"&nbsp; # o "" si no aplica</code><br>
+<code>key_hogar&nbsp; &lt;- "id_hogar" &nbsp; &nbsp; # o "" si no aplica</code><br>
+<code>peso_var &lt;- ""</code> &nbsp; &nbsp; &nbsp; &nbsp; <code># o "REEMPLAZAR_PESO"</code></div>
+<section id="na-en-llaves-y-variables-foco-persona-y-hogar" class="level4">
+<h4 class="anchored" data-anchor-id="na-en-llaves-y-variables-foco-persona-y-hogar"><strong>1) NA en llaves y variables foco (persona y hogar)</strong></h4>
+<div class="line-block"><code># Persona: llaves + X/Y/Z + peso (si aplica)</code><br>
+<code>vars_persona &lt;- c(key_persona, key_hogar, x_var, y_var, z_var, peso_var)</code><br>
+<code>vars_persona &lt;- vars_persona[vars_persona != ""]</code><br>
+<code>vars_persona &lt;- unique(vars_persona)</code><br>
+<code>sapply(persona[, vars_persona, drop = FALSE], \(x) sum(is.na(x)))</code><br>
+<br>
+<code># Hogar: llave hogar + variables foco si están en hogar (si no sabes, deja solo key_hogar)</code><br>
+<code>vars_hogar &lt;- c(key_hogar, x_var, y_var, z_var)</code><br>
+<code>vars_hogar &lt;- vars_hogar[vars_hogar != ""]</code><br>
+<code>vars_hogar &lt;- unique(vars_hogar)</code><br>
+<code>if (exists("hogar")) {</code><br>
+<code>sapply(hogar[, vars_hogar, drop = FALSE], \(x) sum(is.na(x)))</code><br>
+<code>}</code></div>
+</section>
+<section id="duplicados-en-llaves" class="level4">
+<h4 class="anchored" data-anchor-id="duplicados-en-llaves"><strong>2) Duplicados en llaves</strong></h4>
+<div class="line-block"><code>out_dups &lt;- c()</code><br>
+<code>if (key_persona != "") {</code><br>
+<code>out_dups["dup_key_persona_en_persona"] &lt;- sum(duplicated(persona[[key_persona]]))</code><br>
+<code>}</code><br>
+<code>if (key_hogar != "") {</code><br>
+<code>out_dups["dup_key_hogar_en_persona"] &lt;- sum(duplicated(persona[[key_hogar]]))</code><br>
+<code>}</code><br>
+<code>if (exists("hogar") &amp;&amp; key_hogar != "") {</code><br>
+<code>out_dups["dup_key_hogar_en_hogar"] &lt;- sum(duplicated(hogar[[key_hogar]]))</code><br>
+<code>}</code><br>
+<code>out_dups</code></div>
+</section>
+<section id="hay-llaves-hogar-en-persona-que-no-existen-en-hogar-solo-si-aplica-join" class="level4">
+<h4 class="anchored" data-anchor-id="hay-llaves-hogar-en-persona-que-no-existen-en-hogar-solo-si-aplica-join"><strong>3) ¿Hay llaves hogar en persona que no existen en hogar? (solo si aplica join)</strong></h4>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>if (exists("hogar") &amp;&amp; key_hogar != "") {</code><br>
+<code>anti_join(</code><br>
+<code>persona %&gt;% distinct(.data[[key_hogar]]),</code><br>
+<code>hogar &nbsp; %&gt;% distinct(.data[[key_hogar]]),</code><br>
+<code>by = setNames(key_hogar, key_hogar)</code><br>
+<code>) %&gt;% count()</code><br>
+<code>}</code></div>
+</section>
+<section id="prueba-de-join-duplica-filas-na-post-join-solo-si-aplica-join" class="level4">
+<h4 class="anchored" data-anchor-id="prueba-de-join-duplica-filas-na-post-join-solo-si-aplica-join"><strong>4) Prueba de join: ¿duplica filas? + NA post-join (solo si aplica join)</strong></h4>
+<p><strong>Regla:</strong> si tu análisis principal es a nivel persona pero necesitas traer una variable desde hogar, haces el join aquí.</p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>if (exists("hogar") &amp;&amp; key_hogar != "") {</code><br>
+<code>n_pre &lt;- nrow(persona)</code><br>
+<code># Define qué variables traer desde hogar:</code><br>
+<code># - por defecto, trae todas las que estén en vars_hogar EXCEPTO la llave</code><br>
+<code>vars_pull_hogar &lt;- setdiff(vars_hogar, key_hogar)</code><br>
+<code>tmp &lt;- persona %&gt;%</code><br>
+<code>left_join(</code><br>
+<code>hogar %&gt;% select(any_of(c(key_hogar, vars_pull_hogar))),</code><br>
+<code>by = setNames(key_hogar, key_hogar)</code><br>
+<code>)</code><br>
+<code>n_post &lt;- nrow(tmp)</code><br>
+<code>cat("n_pre:", n_pre, "\n")</code><br>
+<code>cat("n_post:", n_post, "\n")</code><br>
+<code># NA post-join en variables traídas desde hogar (si no hay vars_pull_hogar, este bloque no corre)</code><br>
+<code>if (length(vars_pull_hogar) &gt; 0) {</code><br>
+<code>tmp %&gt;%</code><br>
+<code>summarise(across(all_of(vars_pull_hogar), \(x) sum(is.na(x))))</code><br>
+<code># ¿Cuántas llaves hogar distintas explican esos NA (para la primera variable traída)?</code><br>
+<code>v0 &lt;- vars_pull_hogar[1]</code><br>
+<code>tmp %&gt;%</code><br>
+<code>filter(is.na(.data[[v0]])) %&gt;%</code><br>
+<code>distinct(.data[[key_hogar]]) %&gt;%</code><br>
+<code>count()</code><br>
+<code>}</code><br>
+<code>}</code></div>
+</section>
+<section id="regla-de-cierre-del-gate-2-obligatoria" class="level3">
+<h3 class="anchored" data-anchor-id="regla-de-cierre-del-gate-2-obligatoria"><strong>Regla de cierre del Gate 2 (obligatoria)</strong></h3>
+<p>Yo debo cerrar con:</p>
+<p><strong>Gate 2 = OK</strong> si (cuando aplique):</p>
+<ul>
+<li><p>duplicados en llave persona = 0 (si key_persona existe)</p></li>
+<li><p>duplicados en llave hogar en hogar = 0 (si existe hogar)</p></li>
+<li><p>anti_join = 0 (si hay join)</p></li>
+<li><p>n_pre = n_post (si hay join)<br>
+</p></li>
+</ul>
+<p><strong>Gate 2 = NO-OK</strong> si cualquiera falla, y debo pedir <strong>solo</strong> el insumo mínimo para diagnosticar, por ejemplo:</p>
+<ul>
+<li><p>“muéstrame 10 casos de llaves duplicadas”</p></li>
+<li><p>“muéstrame 10 llaves hogar que aparecen en persona pero no en hogar”</p></li>
+<li><p>“muéstrame el <code>count()</code> por key_hogar para ver dónde se duplica”</p></li>
+</ul>
+<blockquote class="blockquote">
+<p>El prompt 3 revisa la consistencia semántica y si es necesario armonizar o no entre variables en distintas bases de datos</p>
+</blockquote>
+</section>
+</section>
+</section>
+<section id="prompt-3" class="level1">
+<h1><strong>PROMPT 3</strong></h1>
+<section id="gate-3-integridad-semántica-armonización-mínima-si-procede-genérico" class="level2">
+<h2 class="anchored" data-anchor-id="gate-3-integridad-semántica-armonización-mínima-si-procede-genérico">Gate 3: Integridad semántica + armonización mínima (si procede) (genérico)</h2>
+<p><strong>Objetivo del Gate 3:</strong> dejar versiones “usables” de <strong>X/Y/Z</strong> (según ESPECIFICACIÓN) con una política explícita sobre:</p>
+<ul>
+<li><p><strong>codificación/rango esperado</strong> (valores válidos),</p></li>
+<li><p><strong>NA</strong> (qué se considera perdido y cómo se reporta),</p></li>
+<li><p><strong>armonización</strong> solo si aplica (cuando existe variable auxiliar o reglas internas claras).<br>
+</p></li>
+</ul>
+<p>Aquí <strong>no inventamos datos</strong>: si hay correcciones, deben estar justificadas por evidencia interna (p.ej., variable auxiliar) y deben reportarse (cuántos casos cambian).</p>
+<p><strong>Entradas esperadas (desde ESPECIFICACIÓN):</strong></p>
+<ul>
+<li><p>x_var, y_var, z_var (z puede ser vacío)</p></li>
+<li><p>key_persona, key_hogar</p></li>
+<li><p>x_type, y_type, z_type (binaria/nominal/ordinal/continua)</p></li>
+<li><p>Rangos esperados (si existen)</p></li>
+<li><p>Armonización: ¿hay variable auxiliar? aux_var (puede ser vacío) + regla en una línea<br>
+</p></li>
+</ul>
+</section>
+<section id="a-checks-aplicados-cuando-reciba-outputs-2" class="level2">
+<h2 class="anchored" data-anchor-id="a-checks-aplicados-cuando-reciba-outputs-2">A) CHECKS APLICADOS (cuando reciba outputs)</h2>
+<ol type="1">
+<li><strong>Soporte y codificación</strong></li>
+</ol>
+<ul>
+<li><p>Para variables categóricas/ordinales/binarias: ¿qué valores aparecen? ¿hay valores fuera del rango esperado?</p></li>
+<li><p>Para variables continuas: ¿hay valores imposibles (p.ej. negativos si no corresponde) o outliers extremos que ameriten ser marcados como “riesgo” (sin corregirlos automáticamente)?</p></li>
+</ul>
+<ol start="2" type="1">
+<li><strong>Inconsistencias internas (si corresponde)</strong></li>
+</ol>
+<ul>
+<li>Si la ESPECIFICACIÓN define una <strong>variable auxiliar</strong> (aux_var) para validar/corregir X o Y: cuantificar discrepancias entre variable original y auxiliar <strong>cuando ambas no son NA</strong>.</li>
+</ul>
+<ol start="3" type="1">
+<li><strong>Decisión de armonización (regla explícita, solo si aplica)</strong></li>
+</ol>
+<ul>
+<li><p>Si aux_var existe:</p>
+<ul>
+<li>“Si aux_var no es NA, usar <code>var_harmon = f(aux_var)</code>; si es NA, mantener var_original”</li>
+</ul></li>
+<li><p>Si no existe auxiliar:</p>
+<ul>
+<li>No se armoniza; solo se reporta codificación/NA y se deja variable tal cual.</li>
+</ul></li>
+</ul>
+<ol start="4" type="1">
+<li><strong>Impacto de armonización (si hubo)</strong></li>
+</ol>
+<ul>
+<li><p>cuántas observaciones cambian</p></li>
+<li><p>cómo cambian frecuencias o resúmenes</p></li>
+</ul>
+<ol start="5" type="1">
+<li><strong>Mini-check de missingness por grupo</strong></li>
+</ol>
+<ul>
+<li><p>X(_harmon) × missing(Y)</p></li>
+<li><p>X(_harmon) × missing(variables traídas por join) (solo si hay join y aplica)</p></li>
+</ul>
+</section>
+<section id="b-hallazgos-con-evidencia-2" class="level2">
+<h2 class="anchored" data-anchor-id="b-hallazgos-con-evidencia-2">B) HALLAZGOS (con evidencia)</h2>
+<p>(Se redacta solo después de pegar tablas y figura. Debe incluir 3–5 bullets máximo, cada uno apoyado en outputs.)</p>
+</section>
+<section id="c-riesgos-ambigüedades-2" class="level2">
+<h2 class="anchored" data-anchor-id="c-riesgos-ambigüedades-2">C) RIESGOS / AMBIGÜEDADES</h2>
+<p>Checklist corto (siempre)</p>
+</section>
+<section id="d-próximos-insumos-con-r--pega-exactamente-estos-outputs-1" class="level2">
+<h2 class="anchored" data-anchor-id="d-próximos-insumos-con-r--pega-exactamente-estos-outputs-1">D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs</h2>
+<p><strong>0) (Reusar) Definir variables desde ESPECIFICACIÓN</strong></p>
+<div class="line-block"><code>x_var &lt;- "REEMPLAZAR_X"</code><br>
+<code>y_var &lt;- "REEMPLAZAR_Y"</code><br>
+<code>z_var &lt;- "" &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; # o "REEMPLAZAR_Z"</code><br>
+<code>key_persona &lt;- "id_persona" # o "" si no aplica</code><br>
+<code>key_hogar&nbsp; &lt;- "id_hogar"&nbsp; &nbsp; # o "" si no aplica</code><br>
+<code># Tipos (solo para guiar qué outputs pedir)</code><br>
+<code>x_type &lt;- "binaria" &nbsp; # binaria/nominal/ordinal/continua</code><br>
+<code>y_type &lt;- "continua"&nbsp; # binaria/nominal/ordinal/continua</code><br>
+<code>z_type &lt;- ""&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; # si z_var!="", completar</code><br>
+<code># (Opcional) variable auxiliar para armonizar alguna variable (ej: X o Y)</code><br>
+<code># Si no aplica, dejar aux_var = ""</code><br>
+<code>aux_target &lt;- "X" &nbsp; &nbsp; # "X" o "Y" (cuál variable sería armonizada)</code><br>
+<code>aux_var &lt;- "" &nbsp; &nbsp; &nbsp; &nbsp; # p.ej. "n_hijos" o "x_backup" o ""</code><br>
+<code># (Opcional) regla breve para transformar auxiliar a la variable (si aplica)</code><br>
+<code># Ejemplo: aux_transform &lt;- function(a) as.integer(a &gt; 0)</code><br>
+<code>aux_transform_defined &lt;- FALSE</code></div>
+<section id="soporte-valores-observados-según-tipo" class="level4">
+<h4 class="anchored" data-anchor-id="soporte-valores-observados-según-tipo"><strong>1) Soporte / valores observados (según tipo)</strong></h4>
+<p><strong>Para X (y repite análogo si quieres para Y o Z cuando sean categóricas/ordinales/binarias):</strong></p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>if (x_type %in% c("binaria","nominal","ordinal")) {</code><br>
+<code>persona %&gt;% count(.data[[x_var]], sort = TRUE)</code><br>
+<code>} else {</code><br>
+<code>persona %&gt;% summarise(</code><br>
+<code>n = n(),</code><br>
+<code>n_na = sum(is.na(.data[[x_var]])),</code><br>
+<code>min = suppressWarnings(min(.data[[x_var]], na.rm = TRUE)),</code><br>
+<code>q1&nbsp; = suppressWarnings(quantile(.data[[x_var]], 0.25, na.rm = TRUE)),</code><br>
+<code>med = suppressWarnings(median(.data[[x_var]], na.rm = TRUE)),</code><br>
+<code>mean= suppressWarnings(mean(.data[[x_var]], na.rm = TRUE)),</code><br>
+<code>q3&nbsp; = suppressWarnings(quantile(.data[[x_var]], 0.75, na.rm = TRUE)),</code><br>
+<code>max = suppressWarnings(max(.data[[x_var]], na.rm = TRUE))</code><br>
+<code>)</code><br>
+<code>}</code></div>
+<p><strong>Para Y (recomendado siempre):</strong></p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>if (y_type %in% c("binaria","nominal","ordinal")) {</code><br>
+<code>persona %&gt;% count(.data[[y_var]], sort = TRUE)</code><br>
+<code>} else {</code><br>
+<code>persona %&gt;% summarise(</code><br>
+<code>n = n(),</code><br>
+<code>n_na = sum(is.na(.data[[y_var]])),</code><br>
+<code>min = suppressWarnings(min(.data[[y_var]], na.rm = TRUE)),</code><br>
+<code>q1&nbsp; = suppressWarnings(quantile(.data[[y_var]], 0.25, na.rm = TRUE)),</code><br>
+<code>med = suppressWarnings(median(.data[[y_var]], na.rm = TRUE)),</code><br>
+<code>mean= suppressWarnings(mean(.data[[y_var]], na.rm = TRUE)),</code><br>
+<code>q3&nbsp; = suppressWarnings(quantile(.data[[y_var]], 0.75, na.rm = TRUE)),</code><br>
+<code>max = suppressWarnings(max(.data[[y_var]], na.rm = TRUE))</code><br>
+<code>)</code><br>
+<code>}</code></div>
+<p>(Si z_var != ““, corre el mismo patrón para Z.)</p>
+</section>
+<section id="inconsistencias-con-variable-auxiliar-solo-si-aux_var" class="level4">
+<h4 class="anchored" data-anchor-id="inconsistencias-con-variable-auxiliar-solo-si-aux_var"><strong>2) Inconsistencias con variable auxiliar (solo si aux_var != ““)</strong></h4>
+<p>Este bloque cuantifica “desacuerdo” entre variable original y auxiliar cuando ambas están observadas.</p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>if (aux_var != "") {</code><br>
+<code># Caso típico: auxiliar numérica que se transforma a binaria (ej. n_hijos -&gt; tiene_hijos)</code><br>
+<code># Si tu regla es "aux &gt; 0", usa esto. Si no, ajusta la línea aux_to_target.</code><br>
+<code>aux_to_target &lt;- function(a) {</code><br>
+<code># regla por defecto (puedes cambiarla en clase)</code><br>
+<code>as.integer(a &gt; 0)</code><br>
+<code>}</code><br>
+<code># Seleccionar variable original a comparar</code><br>
+<code>target_var &lt;- if (aux_target == "X") x_var else y_var</code><br>
+<code>persona %&gt;%</code><br>
+<code>transmute(</code><br>
+<code>target = .data[[target_var]],</code><br>
+<code>aux&nbsp; &nbsp; = .data[[aux_var]],</code><br>
+<code>aux_mapped = ifelse(is.na(aux), NA_integer_, aux_to_target(aux)),</code><br>
+<code>comparable = !is.na(target) &amp; !is.na(aux_mapped),</code><br>
+<code>discrepancia = comparable &amp; (target != aux_mapped)</code><br>
+<code>) %&gt;%</code><br>
+<code>summarise(</code><br>
+<code>n = n(),</code><br>
+<code>n_comparable = sum(comparable),</code><br>
+<code>n_discrepancia = sum(discrepancia),</code><br>
+<code>tasa_discrepancia = ifelse(sum(comparable) &gt; 0, sum(discrepancia)/sum(comparable), NA_real_)</code><br>
+<code>)</code><br>
+<code># (Opcional) tabla de tipos de discrepancia</code><br>
+<code>persona %&gt;%</code><br>
+<code>transmute(</code><br>
+<code>target = .data[[target_var]],</code><br>
+<code>aux&nbsp; &nbsp; = .data[[aux_var]],</code><br>
+<code>aux_mapped = ifelse(is.na(aux), NA_integer_, aux_to_target(aux))</code><br>
+<code>) %&gt;%</code><br>
+<code>filter(!is.na(target), !is.na(aux_mapped)) %&gt;%</code><br>
+<code>count(target, aux_mapped)</code><br>
+<code>}</code></div>
+</section>
+<section id="construir-versión-armonizada-solo-si-aux_var" class="level4">
+<h4 class="anchored" data-anchor-id="construir-versión-armonizada-solo-si-aux_var"><strong>3) Construir versión armonizada (solo si aux_var != ““)</strong></h4>
+<p>Crea x_harmon o y_harmon según aux_target. Si no hay auxiliar, este paso se omite.</p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>persona3 &lt;- persona</code><br>
+<code>if (aux_var != "") {</code><br>
+<code>aux_to_target &lt;- function(a) as.integer(a &gt; 0)&nbsp; # regla por defecto</code><br>
+<code>if (aux_target == "X") {</code><br>
+<code>persona3 &lt;- persona3 %&gt;%</code><br>
+<code>mutate(</code><br>
+<code>x_harmon = case_when(</code><br>
+<code>!is.na(.data[[aux_var]]) ~ aux_to_target(.data[[aux_var]]),</code><br>
+<code>TRUE ~ .data[[x_var]]</code><br>
+<code>),</code><br>
+<code>cambio_x = !is.na(.data[[x_var]]) &amp; !is.na(x_harmon) &amp; (.data[[x_var]] != x_harmon)</code><br>
+<code>)</code><br>
+<code>persona3 %&gt;% count(cambio_x)</code><br>
+<code>rbind(</code><br>
+<code>original = table(persona3[[x_var]], useNA = "always"),</code><br>
+<code>harmon &nbsp; = table(persona3$x_harmon, useNA = "always")</code><br>
+<code>)</code><br>
+<code>} else if (aux_target == "Y") {</code><br>
+<code>persona3 &lt;- persona3 %&gt;%</code><br>
+<code>mutate(</code><br>
+<code>y_harmon = case_when(</code><br>
+<code>!is.na(.data[[aux_var]]) ~ aux_to_target(.data[[aux_var]]),</code><br>
+<code>TRUE ~ .data[[y_var]]</code><br>
+<code>),</code><br>
+<code>cambio_y = !is.na(.data[[y_var]]) &amp; !is.na(y_harmon) &amp; (.data[[y_var]] != y_harmon)</code><br>
+<code>)</code><br>
+<code>persona3 %&gt;% count(cambio_y)</code><br>
+<code>rbind(</code><br>
+<code>original = table(persona3[[y_var]], useNA = "always"),</code><br>
+<code>harmon &nbsp; = table(persona3$y_harmon, useNA = "always")</code><br>
+<code>)</code><br>
+<code>}</code><br>
+<code>}</code></div>
+</section>
+<section id="missingness-por-grupo-x-missingy-usando-la-mejor-versión-disponible" class="level4">
+<h4 class="anchored" data-anchor-id="missingness-por-grupo-x-missingy-usando-la-mejor-versión-disponible"><strong>4) Missingness por grupo (X × missing(Y)) usando la mejor versión disponible</strong></h4>
+<div class="line-block"><code>Usa x_use = x_harmon si existe, si no, X original.</code><br>
+<code>library(dplyr)</code><br>
+<code>x_use &lt;- if ("x_harmon" %in% names(persona3)) "x_harmon" else x_var</code><br>
+<code>persona3 %&gt;%</code><br>
+<code>mutate(</code><br>
+<code>miss_y = is.na(.data[[y_var]])</code><br>
+<code>) %&gt;%</code><br>
+<code>count(.data[[x_use]], miss_y)</code></div>
+</section>
+<section id="missingness-por-grupo-para-variables-traídas-por-join-solo-si-gate-2-hizo-join-y-hay-tmp" class="level4">
+<h4 class="anchored" data-anchor-id="missingness-por-grupo-para-variables-traídas-por-join-solo-si-gate-2-hizo-join-y-hay-tmp"><strong>5) Missingness por grupo para variable(s) traídas por join (solo si Gate 2 hizo join y hay tmp)</strong></h4>
+<p>Si en Gate 2 construiste tmp con variables traídas desde hogar, aquí lo reutilizas.<br>
+(Si no existe tmp, omite este bloque.)</p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>if (exists("tmp")) {</code><br>
+<code>x_use &lt;- if ("x_harmon" %in% names(persona3)) "x_harmon" else x_var</code><br>
+<code>tmp2 &lt;- tmp %&gt;%</code><br>
+<code>left_join(persona3 %&gt;% select(any_of(c(key_persona, x_use))), by = setNames(key_persona, key_persona))</code><br>
+<code># Elige una variable traída desde hogar (si hay varias, repite)</code><br>
+<code># Aquí solo mostramos missingness de la primera que encuentres distinta de llaves:</code><br>
+<code>vars_tmp &lt;- setdiff(names(tmp2), c(key_persona, key_hogar, x_var, y_var, z_var))</code><br>
+<code>vars_tmp &lt;- vars_tmp[vars_tmp != ""]</code><br>
+<code>if (length(vars_tmp) &gt; 0) {</code><br>
+<code>v0 &lt;- vars_tmp[1]</code><br>
+<code>tmp2 %&gt;%</code><br>
+<code>mutate(miss_v0 = is.na(.data[[v0]])) %&gt;%</code><br>
+<code>count(.data[[x_use]], miss_v0)</code><br>
+<code>}</code><br>
+<code>}</code></div>
+<p><strong>Regla de cierre del Gate 3 (obligatoria)</strong></p>
+<p>Yo debo cerrar con:</p>
+<p><strong>Gate 3 = OK</strong> si:</p>
+<ul>
+<li><p>queda explícita la codificación/rango observado de X/Y/Z (y si hay valores raros, quedan marcados como <strong>riesgo</strong>, no “arreglados”),</p></li>
+<li><p>si hay armonización: la regla está escrita y sabemos cuántos casos cambian,</p></li>
+<li><p>missingness por grupo fue reportada al menos para X × missing(Y).</p></li>
+</ul>
+<p><strong>Gate 3 = NO-OK</strong> si:</p>
+<ul>
+<li><p>aparece codificación inesperada fuerte (p.ej., X “binaria” pero tiene valores 0/1/2/9 y no sabemos qué significa),</p></li>
+<li><p>la ESPECIFICACIÓN prometía auxiliar pero no existe o no permite aplicar la regla,</p></li>
+<li><p>o falta un output mínimo para decidir (ej.: frecuencias de valores, ejemplos de valores fuera de rango).</p></li>
+</ul>
+<p>En caso NO-OK, debo pedir <strong>solo</strong> el insumo mínimo, por ejemplo:</p>
+<ul>
+<li><p>count(X) para ver categorías,</p></li>
+<li><p>10 filas con valores “raros”,</p></li>
+<li><p>o filas relevantes del diccionario para esa variable.</p></li>
+</ul>
+<blockquote class="blockquote">
+<p>El prompt 4 explora relación de variables, visualizaciones y sirve de puente a análisis más específicos en los que ya el LLM es menos apropiado que TFMs o directamente programarlo uno mismo.</p>
+</blockquote>
+</section>
+</section>
+</section>
+<section id="prompt-4" class="level1">
+<h1><strong>PROMPT 4</strong></h1>
+<section id="gate-4-responder-la-pregunta-1-visualización-puente-a-modelos-genérico" class="level2">
+<h2 class="anchored" data-anchor-id="gate-4-responder-la-pregunta-1-visualización-puente-a-modelos-genérico">Gate 4: Responder la pregunta + 1 visualización + puente a modelos (genérico)</h2>
+<p><strong>Pregunta a responder (fijada desde ESPECIFICACIÓN):</strong></p>
+<p>“¿Cómo cambia la conclusión sobre la relación entre <strong>X</strong> y <strong>Y</strong> cuando (i) usamos la versión <strong>armonizada</strong> (si aplica) vs la original y (ii) comparamos el análisis en <strong>dos niveles</strong> (por ejemplo: persona vs hogar), cuando eso existe en los datos?”</p>
+<p><strong>Objetivo del Gate 4:</strong> producir una respuesta cerrada con evidencia (<strong>tablas + 1 figura simple</strong>) y dejar un puente hacia análisis fuera de ChatGPT (GLM/RF/multinivel), <strong>sin</strong> ejecutar esos modelos aquí.</p>
+<section id="a-checks-aplicados-cuando-reciba-outputs-3" class="level3">
+<h3 class="anchored" data-anchor-id="a-checks-aplicados-cuando-reciba-outputs-3">A) CHECKS APLICADOS (cuando reciba outputs)</h3>
+<ol type="1">
+<li><strong>Variables de trabajo (declaración explícita)</strong></li>
+</ol>
+<ul>
+<li><p>X usada: X_use = (armonizada si existe; si no, original)</p></li>
+<li><p>Y usada: Y_use (y si hay Y en dos niveles, declarar Y_persona vs Y_hogar)</p></li>
+<li><p>Nivel(es) a comparar: nivel_A y nivel_B (p.ej. persona/hogar).<br>
+Si el dataset no soporta dos niveles, Gate 4 debe declararlo como NO-OK (falta estructura).</p></li>
+</ul>
+<ol start="2" type="1">
+<li><strong>Separación de niveles</strong></li>
+</ol>
+<ul>
+<li><p>Nivel A: 1 fila por unidad A</p></li>
+<li><p>Nivel B: 1 fila por unidad B<br>
+(esto ya debió quedar sano por Gate 2, pero aquí se declara y se refleja en las tablas)</p></li>
+</ul>
+<ol start="3" type="1">
+<li><strong>Evidencia comparable</strong></li>
+</ol>
+<ul>
+<li><p>Tablas con <strong>n</strong>, <strong>NA</strong>, <strong>mediana</strong>, <strong>Q1</strong>, <strong>Q3</strong> (y opcionalmente media) por grupo de X en ambos niveles.</p></li>
+<li><p><strong>1 visualización</strong> simple y robusta (sin “adorno”): boxplot/violin o barras de mediana con IQR.</p></li>
+</ul>
+</section>
+<section id="b-hallazgos-con-evidencia-3" class="level3">
+<h3 class="anchored" data-anchor-id="b-hallazgos-con-evidencia-3">B) HALLAZGOS (con evidencia)</h3>
+<p>(Se redacta solo después de pegar tablas y figura. Debe incluir 3–5 bullets máximo, cada uno apoyado en outputs.)</p>
+</section>
+<section id="c-riesgos-ambigüedades-3" class="level3">
+<h3 class="anchored" data-anchor-id="c-riesgos-ambigüedades-3">C) RIESGOS / AMBIGÜEDADES</h3>
+<p>Checklist corto (siempre):</p>
+<ul>
+<li><p>pesos (si aplica) y si fueron ignorados en descriptivos</p></li>
+<li><p>missingness por grupo (si X se asocia a NA en Y)</p></li>
+<li><p>mezcla de niveles (si Y de hogar se replicó a persona)</p></li>
+<li><p>esto es descriptivo: no inferir causalidad<br>
+</p></li>
+</ul>
+</section>
+<section id="d-próximos-insumos-con-r--pega-exactamente-estos-outputs-2" class="level3">
+<h3 class="anchored" data-anchor-id="d-próximos-insumos-con-r--pega-exactamente-estos-outputs-2">D) PRÓXIMOS INSUMOS (con R) -pega exactamente estos outputs</h3>
+<section id="reusar-especificación-objetos" class="level4">
+<h4 class="anchored" data-anchor-id="reusar-especificación-objetos"><strong>0) Reusar ESPECIFICACIÓN (objetos)</strong></h4>
+<div class="line-block"><code>x_var &lt;- "REEMPLAZAR_X"</code><br>
+<code>y_var &lt;- "REEMPLAZAR_Y"</code><br>
+<code>z_var &lt;- "" &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; # o "REEMPLAZAR_Z"</code><br>
+<code>key_persona &lt;- "id_persona" # o "" si no aplica</code><br>
+<code>key_hogar&nbsp; &lt;- "id_hogar"&nbsp; &nbsp; # o "" si no aplica</code><br>
+<code># Niveles a comparar (nombres conceptuales)</code><br>
+<code>nivel_A &lt;- "persona"</code><br>
+<code>nivel_B &lt;- "hogar"</code><br>
+<code># ¿Existe X armonizada?</code><br>
+<code># Si en Gate 3 creaste persona3$x_harmon, entonces úsala.</code></div>
+</section>
+<section id="tablas-comparables--nivel-a-persona-u-otro" class="level4">
+<h4 class="anchored" data-anchor-id="tablas-comparables--nivel-a-persona-u-otro"><strong>1) Tablas comparables -Nivel A (persona u otro)</strong></h4>
+<p><strong>Usa la mejor X disponible (armonizada si existe).</strong></p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code># Define dataset base del nivel A (persona3 si existe, si no persona)</code><br>
+<code>df_A &lt;- if (exists("persona3")) persona3 else persona</code><br>
+<code>x_use &lt;- if (exists("persona3") &amp;&amp; ("x_harmon" %in% names(persona3))) "x_harmon" else x_var</code><br>
+<code>tab_A &lt;- df_A %&gt;%</code><br>
+<code>group_by(.data[[x_use]]) %&gt;%</code><br>
+<code>summarise(</code><br>
+<code>nivel = nivel_A,</code><br>
+<code>n = n(),</code><br>
+<code>na_y = sum(is.na(.data[[y_var]])),</code><br>
+<code>med_y = median(.data[[y_var]], na.rm = TRUE),</code><br>
+<code>q1_y&nbsp; = quantile(.data[[y_var]], 0.25, na.rm = TRUE),</code><br>
+<code>q3_y&nbsp; = quantile(.data[[y_var]], 0.75, na.rm = TRUE),</code><br>
+<code>mean_y = mean(.data[[y_var]], na.rm = TRUE),</code><br>
+<code>.groups = "drop"</code><br>
+<code>)</code><br>
+<code>tab_A</code></div>
+</section>
+<section id="tablas-comparables--nivel-b-hogar-u-otro-solo-si-existe-estructura-b" class="level4">
+<h4 class="anchored" data-anchor-id="tablas-comparables--nivel-b-hogar-u-otro-solo-si-existe-estructura-b"><strong>2) Tablas comparables -Nivel B (hogar u otro) (solo si existe estructura B)</strong></h4>
+<p>Este bloque asume que:</p>
+<ul>
+<li><p>existe tabla hogar</p></li>
+<li><p>existe key_hogar</p></li>
+<li><p>y que necesitas construir un indicador de X a nivel hogar a partir de nivel persona (si X vive en persona).</p></li>
+</ul>
+<p>Si <strong>X ya vive en hogar</strong>, se simplifica (lo incluyo abajo como alternativa).</p>
+<p><strong>Caso 2a: X está en persona y se deriva a hogar (ej.: “hogar con X=1 si alguna persona cumple”)</strong></p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code># Define X en nivel persona (armonizada si existe)</code><br>
+<code>df_A &lt;- if (exists("persona3")) persona3 else persona</code><br>
+<code>x_use &lt;- if (exists("persona3") &amp;&amp; ("x_harmon" %in% names(persona3))) "x_harmon" else x_var</code><br>
+<code># Regla genérica para derivar X al hogar:</code><br>
+<code># - si alguna persona tiene X==1 =&gt; hogar_X=1</code><br>
+<code># - si ninguna tiene X==1 pero alguna tiene X==0 =&gt; hogar_X=0</code><br>
+<code># - si todo NA =&gt; hogar_X=NA</code><br>
+<code>hogar_flag &lt;- df_A %&gt;%</code><br>
+<code>group_by(.data[[key_hogar]]) %&gt;%</code><br>
+<code>summarise(</code><br>
+<code>any_x_1 = any(.data[[x_use]] == 1, na.rm = TRUE),</code><br>
+<code>any_x_0 = any(.data[[x_use]] == 0, na.rm = TRUE),</code><br>
+<code>.groups = "drop"</code><br>
+<code>) %&gt;%</code><br>
+<code>mutate(</code><br>
+<code>x_hogar = case_when(</code><br>
+<code>any_x_1 ~ 1L,</code><br>
+<code>!any_x_1 &amp; any_x_0 ~ 0L,</code><br>
+<code>TRUE ~ NA_integer_</code><br>
+<code>)</code><br>
+<code>)</code><br>
+<code># Tabla nivel B: Y debe existir en hogar (ej. ingreso_hogar)</code><br>
+<code>tab_B &lt;- hogar %&gt;%</code><br>
+<code>left_join(hogar_flag, by = setNames(key_hogar, key_hogar)) %&gt;%</code><br>
+<code>group_by(x_hogar) %&gt;%</code><br>
+<code>summarise(</code><br>
+<code>nivel = nivel_B,</code><br>
+<code>n = n(),</code><br>
+<code>na_y = sum(is.na(.data[[y_var]])),</code><br>
+<code>med_y = median(.data[[y_var]], na.rm = TRUE),</code><br>
+<code>q1_y&nbsp; = quantile(.data[[y_var]], 0.25, na.rm = TRUE),</code><br>
+<code>q3_y&nbsp; = quantile(.data[[y_var]], 0.75, na.rm = TRUE),</code><br>
+<code>mean_y = mean(.data[[y_var]], na.rm = TRUE),</code><br>
+<code>.groups = "drop"</code><br>
+<code>)</code><br>
+<code>tab_B</code></div>
+<p><strong>Caso 2b: X y Y ya están en la tabla de nivel B (hogar)</strong></p>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code>tab_B_directo &lt;- hogar %&gt;%</code><br>
+<code>group_by(.data[[x_var]]) %&gt;%</code><br>
+<code>summarise(</code><br>
+<code>nivel = nivel_B,</code><br>
+<code>n = n(),</code><br>
+<code>na_y = sum(is.na(.data[[y_var]])),</code><br>
+<code>med_y = median(.data[[y_var]], na.rm = TRUE),</code><br>
+<code>q1_y&nbsp; = quantile(.data[[y_var]], 0.25, na.rm = TRUE),</code><br>
+<code>q3_y&nbsp; = quantile(.data[[y_var]], 0.75, na.rm = TRUE),</code><br>
+<code>mean_y = mean(.data[[y_var]], na.rm = TRUE),</code><br>
+<code>.groups = "drop"</code><br>
+<code>)</code><br>
+<code>tab_B_directo</code></div>
+</section>
+<section id="unir-tablas-para-comparar-output-final-tabular" class="level4">
+<h4 class="anchored" data-anchor-id="unir-tablas-para-comparar-output-final-tabular"><strong>3) Unir tablas para comparar (output final tabular)</strong></h4>
+<div class="line-block"><code>library(dplyr)</code><br>
+<code># elegir el nombre del grupo en cada tabla</code><br>
+<code>tab_A_out &lt;- tab_A %&gt;%</code><br>
+<code>rename(grupo_x = 1)</code><br>
+<code># si usaste tab_B, renombra grupo</code><br>
+<code>if (exists("tab_B")) {</code><br>
+<code>tab_B_out &lt;- tab_B %&gt;% rename(grupo_x = x_hogar)</code><br>
+<code>bind_rows(tab_A_out, tab_B_out)</code><br>
+<code>} else if (exists("tab_B_directo")) {</code><br>
+<code>tab_B_out &lt;- tab_B_directo %&gt;% rename(grupo_x = 1)</code><br>
+<code>bind_rows(tab_A_out, tab_B_out)</code><br>
+<code>} else {</code><br>
+<code>tab_A_out</code><br>
+<code>}</code></div>
+</section>
+<section id="visualización-elige-1-simple-y-robusta" class="level4">
+<h4 class="anchored" data-anchor-id="visualización-elige-1-simple-y-robusta"><strong>4) Visualización (elige 1: simple y robusta)</strong></h4>
+<p><strong>Regla genérica:</strong></p>
+<ul>
+<li><p>si Y es continua → boxplot</p></li>
+<li><p>si Y es ordinal → barras de frecuencia (stacked o side-by-side)</p></li>
+<li><p>si Y es binaria → proporción por grupo (bar)</p></li>
+</ul>
+<p><strong>Opción A (Y continua): boxplot de Y por X (nivel A)</strong></p>
+<div class="line-block"><code>library(ggplot2)</code><br>
+<code>library(dplyr)</code><br>
+<code>df_A &lt;- if (exists("persona3")) persona3 else persona</code><br>
+<code>x_use &lt;- if (exists("persona3") &amp;&amp; ("x_harmon" %in% names(persona3))) "x_harmon" else x_var</code><br>
+<code>df_plot &lt;- df_A %&gt;%</code><br>
+<code>filter(!is.na(.data[[x_use]]), !is.na(.data[[y_var]])) %&gt;%</code><br>
+<code>mutate(x_plot = factor(.data[[x_use]]))</code><br>
+<code>ggplot(df_plot, aes(x = x_plot, y = .data[[y_var]])) +</code><br>
+<code>geom_boxplot() +</code><br>
+<code>labs(x = "X (grupo)", y = "Y")</code></div>
+<p><strong>Opción B (Y categórica/ordinal): distribución de Y por grupo X</strong></p>
+<div class="line-block"><code>library(ggplot2)</code><br>
+<code>library(dplyr)</code><br>
+<code>df_A &lt;- if (exists("persona3")) persona3 else persona</code><br>
+<code>x_use &lt;- if (exists("persona3") &amp;&amp; ("x_harmon" %in% names(persona3))) "x_harmon" else x_var</code><br>
+<code>df_plot &lt;- df_A %&gt;%</code><br>
+<code>filter(!is.na(.data[[x_use]]), !is.na(.data[[y_var]])) %&gt;%</code><br>
+<code>mutate(</code><br>
+<code>x_plot = factor(.data[[x_use]]),</code><br>
+<code>y_plot = factor(.data[[y_var]])</code><br>
+<code>) %&gt;%</code><br>
+<code>count(x_plot, y_plot) %&gt;%</code><br>
+<code>group_by(x_plot) %&gt;%</code><br>
+<code>mutate(p = n / sum(n)) %&gt;%</code><br>
+<code>ungroup()</code><br>
+<code>ggplot(df_plot, aes(x = x_plot, y = p, fill = y_plot)) +</code><br>
+<code>geom_col(position = "stack") +</code><br>
+<code>labs(x = "X (grupo)", y = "Proporción", fill = "Y")</code></div>
+</section>
+<section id="mini-check-de-pesos-si-existe-peso" class="level4">
+<h4 class="anchored" data-anchor-id="mini-check-de-pesos-si-existe-peso"><strong>5) Mini-check de pesos (si existe peso)</strong></h4>
+<p># Solo si existe peso_muestral (o el peso definido en ESPECIFICACIÓN)</p>
+<div class="line-block"><code>peso_var &lt;- "" # o "peso_muestral"</code><br>
+<code>if (peso_var != "" &amp;&amp; peso_var %in% names(persona)) {</code><br>
+<code>sapply(persona[, peso_var, drop=FALSE], \(x) sum(is.na(x)))</code><br>
+<code>summary(as.numeric(persona[[peso_var]]))</code><br>
+<code>}</code></div>
+<p><strong>Regla de cierre del Gate 4 (obligatoria)</strong></p>
+<p><strong>Gate 4 = OK</strong> si:</p>
+<ul>
+<li><p>hay tablas comparables para nivel A y nivel B (o se declara explícitamente por qué B no existe),</p></li>
+<li><p>hay al menos 1 visualización,</p></li>
+<li><p>la respuesta no infiere causalidad y reporta riesgos.</p></li>
+</ul>
+<p><strong>Gate 4 = NO-OK</strong> si falta alguno, y debo pedir exactamente el output faltante (p.ej. “falta tab_B”, “falta gráfico”, “falta declarar X_use”).</p>
+</section>
+</section>
+</section>
+<section id="después-de-gate-4-puente-genérico-a-modelos-sin-amarrar-a-ingresohijos" class="level2">
+<h2 class="anchored" data-anchor-id="después-de-gate-4-puente-genérico-a-modelos-sin-amarrar-a-ingresohijos">Después de Gate 4: puente genérico a modelos (sin amarrar a ingreso/hijos)</h2>
+<p><strong>Objetivo post-clase (genérico):</strong></p>
+<p>“¿Qué tan bien predice/explica <strong>Y</strong> usando <strong>X</strong> + un set pequeño de covariables <strong>W</strong> (opcionales), y cambia esto si incorporamos el nivel hogar/persona?”</p>
+<ol type="1">
+<li><strong>GLM / regresión (si quieres interpretación)</strong></li>
+</ol>
+<ul>
+<li><p>Si Y continua y muy asimétrica: lm(log1p(Y) ~ X + W) o glm(Y ~ X + W, family = Gamma(link=“log”)) si Y&gt;0.</p></li>
+<li><p>Si Y binaria: glm(Y ~ X + W, family = binomial()).</p></li>
+<li><p>Si Y ordinal: modelos ordinales (más avanzado).</p></li>
+</ul>
+<ol start="2" type="1">
+<li><strong>Modelos de ML (si el foco es predicción)</strong></li>
+</ol>
+<ul>
+<li><p>Random Forest / Gradient Boosting: buenas no-linealidades.</p></li>
+<li><p>Cuidado: partición train/test + tratamiento de NA (imputación).</p></li>
+</ul>
+<ol start="3" type="1">
+<li><strong>Si hay estructura jerárquica (persona anidada en hogar)</strong></li>
+</ol>
+<ul>
+<li>modelos multinivel / mixed effects (conceptualmente muy alineado con el Gate de “niveles”).</li>
+</ul>
+</section>
+</section>
+
+</main>
+<!-- /main column -->
+<script id="quarto-html-after-body" type="application/javascript">
+window.document.addEventListener("DOMContentLoaded", function (event) {
+  const toggleBodyColorMode = (bsSheetEl) => {
+    const mode = bsSheetEl.getAttribute("data-mode");
+    const bodyEl = window.document.querySelector("body");
+    if (mode === "dark") {
+      bodyEl.classList.add("quarto-dark");
+      bodyEl.classList.remove("quarto-light");
+    } else {
+      bodyEl.classList.add("quarto-light");
+      bodyEl.classList.remove("quarto-dark");
+    }
+  }
+  const toggleBodyColorPrimary = () => {
+    const bsSheetEl = window.document.querySelector("link#quarto-bootstrap");
+    if (bsSheetEl) {
+      toggleBodyColorMode(bsSheetEl);
+    }
+  }
+  toggleBodyColorPrimary();  
+  const icon = "";
+  const anchorJS = new window.AnchorJS();
+  anchorJS.options = {
+    placement: 'right',
+    icon: icon
+  };
+  anchorJS.add('.anchored');
+  const isCodeAnnotation = (el) => {
+    for (const clz of el.classList) {
+      if (clz.startsWith('code-annotation-')) {                     
+        return true;
+      }
+    }
+    return false;
+  }
+  const onCopySuccess = function(e) {
+    // button target
+    const button = e.trigger;
+    // don't keep focus
+    button.blur();
+    // flash "checked"
+    button.classList.add('code-copy-button-checked');
+    var currentTitle = button.getAttribute("title");
+    button.setAttribute("title", "Copied!");
+    let tooltip;
+    if (window.bootstrap) {
+      button.setAttribute("data-bs-toggle", "tooltip");
+      button.setAttribute("data-bs-placement", "left");
+      button.setAttribute("data-bs-title", "Copied!");
+      tooltip = new bootstrap.Tooltip(button, 
+        { trigger: "manual", 
+          customClass: "code-copy-button-tooltip",
+          offset: [0, -8]});
+      tooltip.show();    
+    }
+    setTimeout(function() {
+      if (tooltip) {
+        tooltip.hide();
+        button.removeAttribute("data-bs-title");
+        button.removeAttribute("data-bs-toggle");
+        button.removeAttribute("data-bs-placement");
+      }
+      button.setAttribute("title", currentTitle);
+      button.classList.remove('code-copy-button-checked');
+    }, 1000);
+    // clear code selection
+    e.clearSelection();
+  }
+  const getTextToCopy = function(trigger) {
+      const codeEl = trigger.previousElementSibling.cloneNode(true);
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+  }
+  const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+    text: getTextToCopy
+  });
+  clipboard.on('success', onCopySuccess);
+  if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+    const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+      text: getTextToCopy,
+      container: window.document.getElementById('quarto-embedded-source-code-modal')
+    });
+    clipboardModal.on('success', onCopySuccess);
+  }
+    var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+    var mailtoRegex = new RegExp(/^mailto:/);
+      var filterRegex = new RegExp('/' + window.location.host + '/');
+    var isInternal = (href) => {
+        return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+    }
+    // Inspect non-navigation links and adorn them if external
+ 	var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+    for (var i=0; i<links.length; i++) {
+      const link = links[i];
+      if (!isInternal(link.href)) {
+        // undo the damage that might have been done by quarto-nav.js in the case of
+        // links that we want to consider external
+        if (link.dataset.originalHref !== undefined) {
+          link.href = link.dataset.originalHref;
+        }
+      }
+    }
+  function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+    const config = {
+      allowHTML: true,
+      maxWidth: 500,
+      delay: 100,
+      arrow: false,
+      appendTo: function(el) {
+          return el.parentElement;
+      },
+      interactive: true,
+      interactiveBorder: 10,
+      theme: 'quarto',
+      placement: 'bottom-start',
+    };
+    if (contentFn) {
+      config.content = contentFn;
+    }
+    if (onTriggerFn) {
+      config.onTrigger = onTriggerFn;
+    }
+    if (onUntriggerFn) {
+      config.onUntrigger = onUntriggerFn;
+    }
+    window.tippy(el, config); 
+  }
+  const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+  for (var i=0; i<noterefs.length; i++) {
+    const ref = noterefs[i];
+    tippyHover(ref, function() {
+      // use id or data attribute instead here
+      let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+      try { href = new URL(href).hash; } catch {}
+      const id = href.replace(/^#\/?/, "");
+      const note = window.document.getElementById(id);
+      if (note) {
+        return note.innerHTML;
+      } else {
+        return "";
+      }
+    });
+  }
+  const xrefs = window.document.querySelectorAll('a.quarto-xref');
+  const processXRef = (id, note) => {
+    // Strip column container classes
+    const stripColumnClz = (el) => {
+      el.classList.remove("page-full", "page-columns");
+      if (el.children) {
+        for (const child of el.children) {
+          stripColumnClz(child);
+        }
+      }
+    }
+    stripColumnClz(note)
+    if (id === null || id.startsWith('sec-')) {
+      // Special case sections, only their first couple elements
+      const container = document.createElement("div");
+      if (note.children && note.children.length > 2) {
+        container.appendChild(note.children[0].cloneNode(true));
+        for (let i = 1; i < note.children.length; i++) {
+          const child = note.children[i];
+          if (child.tagName === "P" && child.innerText === "") {
+            continue;
+          } else {
+            container.appendChild(child.cloneNode(true));
+            break;
+          }
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(container);
+        }
+        return container.innerHTML
+      } else {
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        return note.innerHTML;
+      }
+    } else {
+      // Remove any anchor links if they are present
+      const anchorLink = note.querySelector('a.anchorjs-link');
+      if (anchorLink) {
+        anchorLink.remove();
+      }
+      if (window.Quarto?.typesetMath) {
+        window.Quarto.typesetMath(note);
+      }
+      if (note.classList.contains("callout")) {
+        return note.outerHTML;
+      } else {
+        return note.innerHTML;
+      }
+    }
+  }
+  for (var i=0; i<xrefs.length; i++) {
+    const xref = xrefs[i];
+    tippyHover(xref, undefined, function(instance) {
+      instance.disable();
+      let url = xref.getAttribute('href');
+      let hash = undefined; 
+      if (url.startsWith('#')) {
+        hash = url;
+      } else {
+        try { hash = new URL(url).hash; } catch {}
+      }
+      if (hash) {
+        const id = hash.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note !== null) {
+          try {
+            const html = processXRef(id, note.cloneNode(true));
+            instance.setContent(html);
+          } finally {
+            instance.enable();
+            instance.show();
+          }
+        } else {
+          // See if we can fetch this
+          fetch(url.split('#')[0])
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.getElementById(id);
+            if (note !== null) {
+              const html = processXRef(id, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      } else {
+        // See if we can fetch a full url (with no hash to target)
+        // This is a special case and we should probably do some content thinning / targeting
+        fetch(url)
+        .then(res => res.text())
+        .then(html => {
+          const parser = new DOMParser();
+          const htmlDoc = parser.parseFromString(html, "text/html");
+          const note = htmlDoc.querySelector('main.content');
+          if (note !== null) {
+            // This should only happen for chapter cross references
+            // (since there is no id in the URL)
+            // remove the first header
+            if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+              note.children[0].remove();
+            }
+            const html = processXRef(null, note);
+            instance.setContent(html);
+          } 
+        }).finally(() => {
+          instance.enable();
+          instance.show();
+        });
+      }
+    }, function(instance) {
+    });
+  }
+      let selectedAnnoteEl;
+      const selectorForAnnotation = ( cell, annotation) => {
+        let cellAttr = 'data-code-cell="' + cell + '"';
+        let lineAttr = 'data-code-annotation="' +  annotation + '"';
+        const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+        return selector;
+      }
+      const selectCodeLines = (annoteEl) => {
+        const doc = window.document;
+        const targetCell = annoteEl.getAttribute("data-target-cell");
+        const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+        const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+        const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+        const lineIds = lines.map((line) => {
+          return targetCell + "-" + line;
+        })
+        let top = null;
+        let height = null;
+        let parent = null;
+        if (lineIds.length > 0) {
+            //compute the position of the single el (top and bottom and make a div)
+            const el = window.document.getElementById(lineIds[0]);
+            top = el.offsetTop;
+            height = el.offsetHeight;
+            parent = el.parentElement.parentElement;
+          if (lineIds.length > 1) {
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+            height = bottom - top;
+          }
+          if (top !== null && height !== null && parent !== null) {
+            // cook up a div (if necessary) and position it 
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            div.style.top = top - 2 + "px";
+            div.style.height = height + 4 + "px";
+            div.style.left = 0;
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            gutterDiv.style.top = top - 2 + "px";
+            gutterDiv.style.height = height + 4 + "px";
+          }
+          selectedAnnoteEl = annoteEl;
+        }
+      };
+      const unselectCodeLines = () => {
+        const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+        elementsIds.forEach((elId) => {
+          const div = window.document.getElementById(elId);
+          if (div) {
+            div.remove();
+          }
+        });
+        selectedAnnoteEl = undefined;
+      };
+        // Handle positioning of the toggle
+    window.addEventListener(
+      "resize",
+      throttle(() => {
+        elRect = undefined;
+        if (selectedAnnoteEl) {
+          selectCodeLines(selectedAnnoteEl);
+        }
+      }, 10)
+    );
+    function throttle(fn, ms) {
+    let throttle = false;
+    let timer;
+      return (...args) => {
+        if(!throttle) { // first call gets through
+            fn.apply(this, args);
+            throttle = true;
+        } else { // all the others get throttled
+            if(timer) clearTimeout(timer); // cancel #2
+            timer = setTimeout(() => {
+              fn.apply(this, args);
+              timer = throttle = false;
+            }, ms);
+        }
+      };
+    }
+      // Attach click handler to the DT
+      const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+      for (const annoteDlNode of annoteDls) {
+        annoteDlNode.addEventListener('click', (event) => {
+          const clickedEl = event.target;
+          if (clickedEl !== selectedAnnoteEl) {
+            unselectCodeLines();
+            const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+            if (activeEl) {
+              activeEl.classList.remove('code-annotation-active');
+            }
+            selectCodeLines(clickedEl);
+            clickedEl.classList.add('code-annotation-active');
+          } else {
+            // Unselect the line
+            unselectCodeLines();
+            clickedEl.classList.remove('code-annotation-active');
+          }
+        });
+      }
+  const findCites = (el) => {
+    const parentEl = el.parentElement;
+    if (parentEl) {
+      const cites = parentEl.dataset.cites;
+      if (cites) {
+        return {
+          el,
+          cites: cites.split(' ')
+        };
+      } else {
+        return findCites(el.parentElement)
+      }
+    } else {
+      return undefined;
+    }
+  };
+  var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+  for (var i=0; i<bibliorefs.length; i++) {
+    const ref = bibliorefs[i];
+    const citeInfo = findCites(ref);
+    if (citeInfo) {
+      tippyHover(citeInfo.el, function() {
+        var popup = window.document.createElement('div');
+        citeInfo.cites.forEach(function(cite) {
+          var citeDiv = window.document.createElement('div');
+          citeDiv.classList.add('hanging-indent');
+          citeDiv.classList.add('csl-entry');
+          var biblioDiv = window.document.getElementById('ref-' + cite);
+          if (biblioDiv) {
+            citeDiv.innerHTML = biblioDiv.innerHTML;
+          }
+          popup.appendChild(citeDiv);
+        });
+        return popup.innerHTML;
+      });
+    }
+  }
+});
+</script>
+</div> <!-- /content -->
+
+
+
+
+</body></html>
